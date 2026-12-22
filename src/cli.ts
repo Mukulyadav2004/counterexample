@@ -27,11 +27,6 @@ function printTargets(): void {
   }
 }
 
-function notBuiltYet(): void {
-  console.log("not built yet");
-  process.exit(2);
-}
-
 function verifyLogCommand(args: string[]): void {
   if (args.length !== 1) {
     console.error("Usage: verify-log <path>");
@@ -85,7 +80,7 @@ async function main(): Promise<void> {
       return;
 
     case "doctor":
-      notBuiltYet();
+      process.exitCode = await (await import("./doctor.ts")).runDoctor();
       return;
   }
 }

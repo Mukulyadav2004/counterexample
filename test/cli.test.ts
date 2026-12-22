@@ -20,13 +20,6 @@ test("CLI prints command list and exits 2 on unknown command", () => {
   assert.ok(!commands.includes("typecheck"));
 });
 
-test("CLI prints not built yet and exits 2 for a stub command", () => {
-  const result = runCli("doctor");
-
-  assert.equal(result.status, 2);
-  assert.equal(result.stdout.trim(), "not built yet");
-});
-
 const loaderRepo = fileURLToPath(new URL("./fixtures/loader/", import.meta.url));
 const sampleTargets = "findLink src/links.ts limits=40\nfindLinkSafely src/links.ts limits=40\n";
 

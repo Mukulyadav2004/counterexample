@@ -14,7 +14,7 @@ const idPattern = /^F-\d{3,}$/;
 const base = "main";
 
 // gh accepts owner/repo; Git commonly uses HTTPS or SSH for the same repository.
-function repository(value: string) {
+export function repository(value: string) {
   const github = /^(?:(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/))?([\w.-]+\/[\w.-]+?)\/?$/i;
   const slug = github.exec(value)?.[1];
   if (slug && slug.split("/").every((part) => /^[\w][\w.-]*$/.test(part))) return slug.replace(/\.git$/i, "").toLowerCase();
