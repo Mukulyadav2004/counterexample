@@ -6,9 +6,9 @@ import { hasCode, publishFile, writeDurably } from "./durable-file.ts";
 const order = ["fix", "commit", "sweep", "replay", "deep"] as const;
 export type JobKind = typeof order[number];
 export type Job = { id: string; kind: JobKind; attempt?: number; payload?: JsonObject;
-  findingId?: string; counterexample?: JsonValue };
+  findingId?: string; counterexample?: JsonValue; publication?: JsonObject };
 
-type Finish = { action: "finish"; id: string; failed?: true; retry?: Job; needsHuman?: string; findings?: string[] };
+type Finish = { action: "finish"; id: string; failed?: true; retry?: Job; needsHuman?: string; findings?: string[]; closes?: string[] };
 type Entry = { action: "add"; jobs: Job[] } | { action: "start"; id: string } | Finish;
 
 export function readJson<T>(path: string): T | undefined {
@@ -45,6 +45,7 @@ export function openQueue(dir: string) {
   const pending = new Map<string, Job>();
   const findings = new Set<string>();
   const needsHuman = new Set<string>();
+  const closed = new Set<string>();
   let done = 0;
   let hasSweep = false;
   let active: Job | undefined;
@@ -52,7 +53,7 @@ export function openQueue(dir: string) {
   function insert(job: Job) {
     if (!validJob(job) || seen.has(job.id)) throw new Error("Invalid or duplicate queued job");
     seen.add(job.id);
-    pending.set(job.id, job);
+    if (job.kind !== "fix" || !job.findingId || !closed.has(job.findingId)) pending.set(job.id, job);
     hasSweep ||= job.kind === "sweep";
   }
 
@@ -63,6 +64,10 @@ export function openQueue(dir: string) {
       if (active) { pending.delete(entry.id); return; }
     }
     if (entry.action !== "finish" || active?.id !== entry.id) throw new Error("Inconsistent job queue");
+    for (const id of entry.closes ?? []) closed.add(id);
+    if (entry.closes?.length) {
+      for (const [id, job] of pending) if (job.kind === "fix" && job.findingId && closed.has(job.findingId)) pending.delete(id);
+    }
     if (entry.retry) insert(entry.retry);
     if (entry.needsHuman) needsHuman.add(entry.needsHuman);
     for (const id of entry.findings ?? []) findings.add(id);

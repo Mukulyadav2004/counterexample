@@ -35,6 +35,9 @@ function buildWorkflow(context: Omit<StepContext, "key">, steps: StepTable) {
       async execute({ received }) {
         const input = result(received);
         if (input.verdict !== "PROCEED") return input;
+        // An inconclusive publication retries the same PR, not a new patch on the same branch.
+        if (job.kind === "fix" && job.publication && (name === "fix" || name === "prove" || name === "open_pr" ||
+            (name === "gate" && input.gateCommit === input.commit && typeof input.commit === "string"))) return input;
         return (await once(join(dir, "steps"), key, async () => {
           const output = result(await steps[name]!(input, { ...context, key }));
           return output.private === true ? { verdict: output.verdict, private: true } : output;
@@ -66,8 +69,9 @@ export async function runWorkflow(context: Omit<StepContext, "key">, steps: Step
     try { saveJson(dir, name, event.checkpoint); }
     catch (error) { persistenceError = error; throw error; }
   } });
-  const input = { input: { verdict: "PROCEED", ...(job.payload ? { payload: job.payload } : {}),
-    ...(job.counterexample !== undefined ? { counterexample: job.counterexample } : {}) } };
+  const input = { input: { ...(job.payload ? { payload: job.payload } : {}),
+    ...(job.counterexample !== undefined ? { counterexample: job.counterexample } : {}), ...job.publication,
+    verdict: "PROCEED" } };
   if (checkpoint) onResume(checkpoint.nextNodeIds[0] ?? "output",
     pipelines[job.kind].filter((step) => checkpoint.completedNodeIds.includes(step)).length);
   const run = await (checkpoint ? runner.resume(workflow, input, { checkpoint }) : runner.run(workflow, input));

@@ -23,6 +23,7 @@ test("loadTarget loads both targets with defaults", () => {
   assert.equal(omega.upstream, "future-agi/omega");
   assert.equal(omega.fork, "Mukulyadav2004/omega");
   assert.equal(omega.commit, "7a8d395b");
+  assert.equal(omega.sonarProjectKey, "Mukulyadav2004_omega");
   assert.deepEqual(omega.workspaces, ["packages/*"]);
   assert.deepEqual(omega.resetPaths, ["packages"]);
   assert.equal(omega.strict, false);

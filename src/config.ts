@@ -15,6 +15,7 @@ export type TargetConfig = {
   upstream?: string;
   fork?: string;
   commit?: string;
+  sonarProjectKey?: string;
 
   workspaces: string[];
   sources: string[];
@@ -116,6 +117,7 @@ export function loadTarget(name: string, targetsDir = join(ROOT, "targets")): Ta
     upstream,
     fork,
     commit,
+    sonarProjectKey: typeof parsed.sonarProjectKey === "string" ? parsed.sonarProjectKey : undefined,
     workspaces,
     sources,
     resetPaths,

@@ -8,6 +8,7 @@ import type { Job } from "./crew-queue.ts";
 import type { CrewStep, StepContext, StepResult, StepTable } from "./crew-workflow.ts";
 import { createFixStep } from "./fix.ts";
 import { createProveStep } from "./prove.ts";
+import { createGateSteps } from "./gate.ts";
 import { listTargets } from "./manifest.ts";
 import { adapterList, isLimits, isSuspect } from "./rules.ts";
 import { startWorker, type Suspect, type WorkerJob, type WorkerResult } from "./run-worker.ts";
@@ -167,5 +168,7 @@ export function createCrewSteps(config: TargetConfig): StepTable {
     record: (input, context) => verifyAndRecord(input, context, true),
     fix: createFixStep(config),
     prove: createProveStep(config),
+    // Targets without a fork can test locally, but do not have a publication workflow.
+    ...(config.fork !== undefined && createGateSteps(config)),
   };
 }
