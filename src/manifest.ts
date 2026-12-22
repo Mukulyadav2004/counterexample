@@ -82,7 +82,7 @@ function* localExports(node: ts.Statement): Iterable<[string, string]> {
   }
 }
 
-function targetsIn(file: string): Target[] {
+export function targetsIn(file: string): Target[] {
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest);
   const limits = limitsIn(source);
   const locals = new Map<string, Target["param"]>();

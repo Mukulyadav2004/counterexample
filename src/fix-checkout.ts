@@ -14,7 +14,7 @@ function localPath(repo: string, name: string) {
   return path;
 }
 
-function git(repo: string, ...args: string[]) {
+export function git(repo: string, ...args: string[]) {
   const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   return execFileSync("git", ["-c", "core.hooksPath=/dev/null", "--literal-pathspecs", ...args], {
     cwd: repo, env: cleanEnv, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000,
@@ -31,7 +31,7 @@ export function fixRepo() {
   return repo;
 }
 
-function changes(repo: string) {
+export function changes(repo: string) {
   return git(repo, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=none")
     .split("\0").filter(Boolean);
 }
@@ -59,16 +59,21 @@ type Paths = ReturnType<typeof testPaths>;
 
 // Verification emits these imports from the findings folder. Use the fix checkout
 // for the subject and retain the original adapter module when moving the test.
-export function copyTest(repo: string, paths: Paths, original: string) {
+export function relocatedTest(repo: string, paths: Paths, original: string) {
   const source = join(repo, paths.source);
   if (realpathSync(source) !== source || !lstatSync(source).isFile()) throw new Error("Not a regular source file");
   const destination = join(repo, paths.test);
-  const contents = readFileSync(original, "utf8").replace(
+  return readFileSync(original, "utf8").replace(
     /^(import (?:\* as subject|\{ ADAPTERS \}) from )(\"(?:[^\"\\]|\\.)*\");$/gm, (_, prefix: string, specifier: string) => {
       const target = prefix.startsWith("import *") ? source : resolve(dirname(original), JSON.parse(specifier));
       const name = relative(dirname(destination), target).split(sep).join("/");
       return `${prefix}${JSON.stringify(name.startsWith("../") ? name : `./${name}`)};`;
     });
+}
+
+export function copyTest(repo: string, paths: Paths, original: string) {
+  const destination = join(repo, paths.test);
+  const contents = relocatedTest(repo, paths, original);
   writeFileSync(destination, contents, { flag: "wx", mode: 0o600 });
   return { contents, mode: lstatSync(destination).mode };
 }
@@ -77,14 +82,22 @@ function quote(value: string) {
   return /^[\w@./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-export function testCommand(repo: string, config: TargetConfig, { source, test }: Paths) {
-  const packageDir = expandFolders(repo, config.workspaces).filter((dir) => contained(dir, join(repo, source)))
+export function packageFolder(repo: string, config: TargetConfig, source: string) {
+  return expandFolders(repo, config.workspaces).filter((dir) => contained(dir, join(repo, source)))
     .sort((a, b) => b.length - a.length)[0] ?? repo;
+}
+
+export function expandCommand(repo: string, config: TargetConfig, { source, test }: Paths, command: string) {
+  const packageDir = packageFolder(repo, config, source);
   const pkg = packageDir === repo ? config.packageName : JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")).name;
   if (typeof pkg !== "string" || !pkg) throw new Error("Workspace package has no name");
-  if (!config.commands.testCommand) return `node --test ${quote(test)}`;
   const values = { package: pkg, file: relative(packageDir, join(repo, test)), source: relative(packageDir, join(repo, source)) };
-  return config.commands.testCommand.replace(/\{(package|file|source)\}/g, (_, key: keyof typeof values) => quote(values[key]));
+  return command.replace(/\{(package|file|source)\}/g, (_, key: keyof typeof values) => quote(values[key]));
+}
+
+export function testCommand(repo: string, config: TargetConfig, paths: Paths) {
+  return config.commands.testCommand ? expandCommand(repo, config, paths, config.commands.testCommand)
+    : `node --test ${quote(paths.test)}`;
 }
 
 function unchangedTest(path: string, expected: ReturnType<typeof copyTest>) {

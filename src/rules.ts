@@ -29,7 +29,7 @@ const payloads: [string, RegExp][] = [
   ["https://a.b/c", /\ba\.b(?:\/c)?\b/],
 ];
 
-function carries(value: unknown, data: RegExp, seen = new Set<object>()): boolean {
+export function carries(value: unknown, data: RegExp, seen = new Set<object>()): boolean {
   if (typeof value === "string") {
     if (/^(?:(?:(?:type|range|syntax)?error|invalid|failed|unexpected|could not|cannot|unable to)\b|file:\/\/|\.{0,2}\/|[a-z]:\\)/i.test(value.trim())) return false;
     return data.test(value);
@@ -115,15 +115,19 @@ export function isTextProbes(probes: unknown): probes is TextProbe[] {
     typeof probe.tail === "string" && Number.isSafeInteger(probe.marker) && probe.marker >= 0);
 }
 
-function* textProbes(): Generator<[string, string, RegExp]> {
+export function* textProbes(): Generator<[string, string, RegExp]> {
   for (const [tail, data] of payloads) for (const piece of noise) yield [piece, tail, data];
+}
+
+export function textCounts(limits: number[]) {
+  return [...new Set([...ladder, ...limits.flatMap((n) => [n - 1, n, n + 1])])]
+    .filter((n) => Number.isSafeInteger(n) && n >= 0).sort((a, b) => a - b);
 }
 
 export async function frontText(fn: (text: string) => unknown, limits: number[], watch: Watch,
   probes?: TextProbe[]): Promise<RuleRun> {
   const checks = new Checks(watch);
-  const counts = [...new Set([...ladder, ...limits.flatMap((n) => [n - 1, n, n + 1])])]
-    .filter((n) => Number.isSafeInteger(n) && n >= 0).sort((a, b) => a - b);
+  const counts = textCounts(limits);
   let checked = 0;
   const cases = probes?.map(({ piece, tail, marker }): [string, string, RegExp] =>
     [piece, tail, new RegExp(`\\b${marker}\\b`)]) ?? textProbes();

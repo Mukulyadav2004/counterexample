@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { expandFolders, type TargetConfig } from "./config.ts";
 import { CALL_LIMIT_MS, isRuleInput, isSuspect, timeoutFinding, type Rule, type RuleInput, type TextInput, type TextProbe } from "./rules.ts";
 
+import type { ProofJob } from "./proof-worker.ts";
+
 const ROOT = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
 
 type Unknown = { status: "UNKNOWN"; reason: string };
@@ -18,7 +20,7 @@ export type EncodedValue = null | boolean | number | string | EncodedValue[]
   | { type: "set"; values: EncodedValue[] };
 
 type Location = { file: string; fn: string };
-export type WorkerJob = Location & (
+export type WorkerJob = ProofJob | Location & (
   | { rule?: undefined; input?: unknown }
   | { rule: "front-text"; limits: number[]; probes?: TextProbe[] }
   | { rule: "chunks"; adapters: string }
@@ -31,17 +33,19 @@ export type RuleResult = Unknown
   | { status: "HALT"; suspects: Suspect[]; interrupted?: true };
 // For a plain call, PROCEED means an outcome was observed, even if it threw.
 export type WorkerResult = RuleResult
+  | { status: "PROCEED"; observations: string }
   | { status: "PROCEED"; value: EncodedValue; stream?: import("./rules.ts").StreamPayload }
   | { status: "PROCEED"; error: EncodedValue; crash?: true };
 
 const unknown = (reason: string): Unknown => ({ status: "UNKNOWN", reason });
 
-function parseReply(line: string, ruleJob: boolean): WorkerResult | { probe: RuleInput | null } | undefined {
+function parseReply(line: string, rule: WorkerJob["rule"]): WorkerResult | { probe: RuleInput | null } | undefined {
   try {
     const reply = JSON.parse(line);
     if (reply?.status === "UNKNOWN" && typeof reply.reason === "string") return reply;
+    if (rule === "proof") return reply?.status === "PROCEED" && typeof reply.observations === "string" ? reply : undefined;
     if (reply?.probe === null || isRuleInput(reply?.probe)) return reply;
-    if (ruleJob) {
+    if (rule !== undefined && rule !== "replay") {
       if (reply?.status === "HALT" && Array.isArray(reply.suspects) && reply.suspects.length && reply.suspects.every(isSuspect)) return reply;
       if (reply?.status === "PROCEED" && Array.isArray(reply.suspects) && !reply.suspects.length && Number.isSafeInteger(reply.checked)) return reply;
     } else if (reply?.status === "PROCEED" && Object.hasOwn(reply, "value") !== Object.hasOwn(reply, "error")) {
@@ -112,7 +116,7 @@ export function startWorker(repoDir: string, config: Pick<TargetConfig, "workspa
         done(reply);
       };
       active.receive = (response) => {
-        const reply = parseReply(response, job.rule !== undefined && job.rule !== "replay");
+        const reply = parseReply(response, job.rule);
         if (!reply) return drop(active, "invalid worker response");
         if (!("probe" in reply)) return active.finish?.(reply);
         const input = reply.probe;

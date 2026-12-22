@@ -6,6 +6,7 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { adapterList, chunks, chunksReply, crash, frontText, isLimits, isTextInput, isTextProbes, ruleReply } from "./rules.ts";
 import { replayRule } from "./rule-replay.ts";
+import { proofBatch } from "./proof-worker.ts";
 
 const refuseNetwork = () => { throw new Error("network is off in the worker"); };
 net.Socket.prototype.connect = refuseNetwork;
@@ -48,6 +49,7 @@ const watch = (input) => new Promise((done, reject) => {
 });
 
 async function runRule(job, module) {
+  if (job.rule === "proof") return proofBatch(job, module);
   if (job.rule === "replay") return replayRule(job, module, watch, encode);
   if (job.rule === "chunks" && typeof job.adapters === "string") {
     const adapters = await adapterList(job.adapters);
