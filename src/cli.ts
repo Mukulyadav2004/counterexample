@@ -3,6 +3,7 @@ import { join, dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { env, loadTarget } from "./config.ts";
 import { listTargets } from "./manifest.ts";
+import { verifyLog } from "./log.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -13,6 +14,7 @@ const COMMANDS = [
   "night",
   "resume",
   "report",
+  "verify-log",
 ] as const;
 
 type Command = (typeof COMMANDS)[number];
@@ -36,6 +38,26 @@ function notBuiltYet(): void {
   process.exit(2);
 }
 
+function verifyLogCommand(args: string[]): void {
+  if (args.length !== 1) {
+    console.error("Usage: verify-log <path>");
+    process.exitCode = 2;
+    return;
+  }
+  try {
+    const result = verifyLog(args[0]);
+    if (result.ok) {
+      console.log(`OK: ${result.count} log entries`);
+    } else {
+      console.error(`Invalid log at line ${result.line}`);
+      process.exitCode = 1;
+    }
+  } catch (error) {
+    console.error(`Cannot verify log: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 2;
+  }
+}
+
 async function main(): Promise<void> {
   const cmd = process.argv[2];
   if (!cmd || !COMMANDS.includes(cmd as Command)) {
@@ -50,6 +72,10 @@ async function main(): Promise<void> {
 
     case "selftest":
       await (await import("./selftest.ts")).selftestCommand(process.argv.slice(3));
+      return;
+
+    case "verify-log":
+      verifyLogCommand(process.argv.slice(3));
       return;
 
     case "doctor":
