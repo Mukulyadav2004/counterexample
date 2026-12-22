@@ -1,0 +1,8 @@
+{
+  "packageName": "@future-agi/omega-workspace",
+  "upstream": "future-agi/omega",
+  "commit": "7a8d395b",
+  "workspaces": ["packages/*"],
+  "sources": ["packages/*/src"],
+  "expected": { "sweep": ["extractJsonFromReply", "extractStructuredOutput"], "chunks": ["SseDecoder"] }
+}

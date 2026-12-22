@@ -1,0 +1,28 @@
+{
+  "packageName": "@future-agi/omega-workspace",
+  "upstream": "future-agi/omega",
+  "fork": "Mukulyadav2004/omega",
+  "commit": "7a8d395b",
+  "workspaces": [
+    "packages/*"
+  ],
+  "sources": [
+    "packages/*/src"
+  ],
+  "resetPaths": [
+    "packages"
+  ],
+  "testCommand": "pnpm --filter {package} exec vitest run {file}",
+  "typecheckCommand": "pnpm --filter {package} typecheck",
+  "coverageCommand": "pnpm --filter {package} exec vitest run {file} --coverage.enabled --coverage.provider=v8 --coverage.reporter=lcov --coverage.include={source}",
+  "testTemplate": "test-template.txt",
+  "expected": {
+    "sweep": [
+      "extractJsonFromReply",
+      "extractStructuredOutput"
+    ],
+    "chunks": [
+      "SseDecoder"
+    ]
+  }
+}

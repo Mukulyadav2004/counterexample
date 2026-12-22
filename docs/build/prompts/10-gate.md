@@ -1,0 +1,7 @@
+Read AGENTS.md and src/crew.ts. Build src/gate.ts and add open_pr, gate and merge to the crew's step table.
+Refuse to start if $FORK equals $UPSTREAM, if either is empty, or if the push URL of remote upstream in FIX_REPO is not DISABLED. Every gh command carries --repo $FORK.
+1. open_pr: commit the fix and its test on branch night/<id>-<attempt> and push it to origin. If a PR for it exists, reuse it. Otherwise gh pr create --repo $FORK --base main --head <branch>. Body: finding, proof counts, seed. No @names and no links to upstream issues.
+2. scan: run config.coverageCommand for the changed file, which writes lcov, then npx @sonar/scan with SONAR_HOST_URL (default https://sonarcloud.io), SONAR_ORG, SONAR_TARGET_PROJECT, sonar.pullrequest.key, .branch, .base, sonar.inclusions set to the changed source files, and the lcov path.
+3. gate: poll api/qualitygates/project_status?projectKey=..&pullRequest=.. every 15 seconds for up to 10 minutes. OK is PROCEED. ERROR: read api/issues/search for that PR and return HALT with the issues, so that the crew starts a new fix attempt. The Prover runs again in that attempt. No answer is UNKNOWN and is not a merge.
+4. merge: read the PR state first. MERGED means done. Otherwise gh pr merge --squash --repo $FORK, then scan main.
+Tests with a fake gh, a fake git remote and a fake Sonar server: red never merges, no answer never merges, two merge calls make one merge, a FORK equal to the upstream is refused.

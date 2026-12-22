@@ -1,0 +1,5 @@
+Read AGENTS.md.
+1. src/log.ts: openLog(dir) appends one JSON object per line to night.jsonl and one readable line to night.log. Fields: seq, at (ISO time with offset), role, type, text, data, prev. prev is the SHA-256 of the previous line exactly as written, 64 zeros for the first. Write all bytes, then fsync, before returning. On open, cut a half-written last line by bytes, not characters, and append an event with the number of bytes dropped. verifyLog(path) returns ok with the count, or the first line whose prev does not match. Add cli verify-log <path>.
+2. src/steps.ts: once(dir, key, fn). If <key>.json exists, return its value marked reused. Otherwise run fn, write to a temp file, fsync, rename, return.
+3. src/lock.ts: one crew per run folder. The lock holds pid and start time. Live pid: refuse to start. Dead pid: take over and say so.
+Tests: half-written line, multi-byte text before it, an edited line caught by verifyLog, once() runs fn one time across two processes that run one after the other, takeover after a dead pid.

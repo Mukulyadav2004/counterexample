@@ -1,0 +1,7 @@
+node_modules/
+coverage/
+.cache/
+.setup-done
+.DS_Store
+fake-home/
+.env

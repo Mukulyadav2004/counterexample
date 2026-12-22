@@ -1,0 +1,3 @@
+Read AGENTS.md. Build src/doctor.ts and finish src/cli.ts (targets, selftest, doctor, night, resume, report, verify-log).
+doctor prints OK or FIX with the exact command for each: Node version; Ollama answers and has OLLAMA_MODEL; tirion --version; the self-test of the sample; SONAR_TOKEN works on both projects; gh can write to $FORK and $FORK is not the upstream; upstream push URL is DISABLED; both checkouts are built and at the expected commit; 10 GB free disk; charger connected (pmset -g batt). Exit 1 on any FIX. A missing Ollama is WARN, not FIX, because the crew has a fallback.
+Tests with fake commands on PATH.

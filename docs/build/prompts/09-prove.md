@@ -1,0 +1,7 @@
+Read AGENTS.md, src/rules/, src/verify.ts, src/fix.ts and src/run-worker.ts. Build src/prove.ts: prove(finding, baseDir, fixedDir), and add it to the crew's step table.
+Checks in this order. Stop at the first failure and name it: 1. the diff touches only the allowed file; 2. the failing test fails on base in this session; 3. config.typecheckCommand; 4. config.testCommand for that file's own tests; 5. the failing input passes in 3 fresh processes; 6. old versus new.
+Old versus new: inputs are the rule's ladder, 20,000 random inputs from fast-check with a logged seed and size "xlarge", biased towards repeated pieces near the limits, and always "", " " and "0", plus 0, false, null, undefined, NaN and [] when the parameter is unknown. Where old(x) was right by the rule, new(x) must deep-equal old(x). Where old(x) was wrong, new(x) must be right. Where the rule cannot say, new(x) must deep-equal old(x). Also compare the argument before and after the call to catch mutation. For a parser compare every split of random streams.
+Return PROCEED with counts and seed, or HALT with the shortest counterexample: input, old, new, expected.
+Then run every other open finding against fixedDir and list the ones this fix also closes.
+proof.json holds the base commit, SHA-256 of both files, seed, counts and verdict.
+Tests: a correct fix of the sample's findLink passes. A fix that only raises the limit from 40 to 200 is rejected with a counterexample. A fix that breaks a short input is rejected. A broken check gives UNKNOWN, never PROCEED.

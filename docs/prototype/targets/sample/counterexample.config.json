@@ -1,0 +1,6 @@
+{
+  "packageName": "counterexample-sample",
+  "sources": ["src"],
+  "strict": true,
+  "expected": { "sweep": ["findLink"], "chunks": ["LineReader"] }
+}
