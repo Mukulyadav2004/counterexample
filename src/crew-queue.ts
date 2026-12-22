@@ -1,0 +1,90 @@
+import { closeSync, fsyncSync, ftruncateSync, openSync, readFileSync, renameSync } from "node:fs";
+import { join } from "node:path";
+import type { JsonObject, JsonValue } from "@future-agi/omega-core";
+import { hasCode, publishFile, writeDurably } from "./durable-file.ts";
+
+const order = ["fix", "commit", "sweep", "replay", "deep"] as const;
+export type JobKind = typeof order[number];
+export type Job = { id: string; kind: JobKind; attempt?: number; payload?: JsonObject;
+  findingId?: string; counterexample?: JsonValue };
+
+type Finish = { action: "finish"; id: string; retry?: Job; needsHuman?: string; findings?: string[] };
+type Entry = { action: "add"; jobs: Job[] } | { action: "start"; id: string } | Finish;
+
+export function readJson<T>(path: string): T | undefined {
+  try { return JSON.parse(readFileSync(path, "utf8")) as T; }
+  catch (error) { if (!hasCode(error, "ENOENT")) throw error; }
+}
+
+export function saveJson(dir: string, name: string, value: unknown) {
+  publishFile(dir, `${JSON.stringify(value)}\n`, (temp) => renameSync(temp, join(dir, name)));
+}
+
+function readEntries(path: string): Entry[] {
+  const fd = openSync(path, "a+", 0o600);
+  try {
+    const bytes = readFileSync(fd);
+    const end = bytes.lastIndexOf(10) + 1;
+    if (end < bytes.length) {
+      ftruncateSync(fd, end);
+      fsyncSync(fd);
+    }
+    return bytes.subarray(0, end).toString("utf8").trimEnd().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  } finally { closeSync(fd); }
+}
+
+function validJob(job: Job) {
+  return /^[a-zA-Z0-9_-]+$/.test(job.id) && order.includes(job.kind) &&
+    (job.attempt === undefined || Number.isSafeInteger(job.attempt) && job.attempt >= 1 && job.attempt <= 3) &&
+    (job.findingId === undefined || /^[a-zA-Z0-9_-]+$/.test(job.findingId)) && job.payload?.private !== true;
+}
+
+export function openQueue(dir: string) {
+  const path = join(dir, "jobs.jsonl");
+  const seen = new Set<string>();
+  const pending = new Map<string, Job>();
+  const findings = new Set<string>();
+  const needsHuman = new Set<string>();
+  let done = 0;
+  let active: Job | undefined;
+
+  function insert(job: Job) {
+    if (!validJob(job) || seen.has(job.id)) throw new Error("Invalid or duplicate queued job");
+    seen.add(job.id);
+    pending.set(job.id, job);
+  }
+
+  function apply(entry: Entry) {
+    if (entry.action === "add") { entry.jobs.forEach(insert); return; }
+    if (entry.action === "start" && !active) {
+      active = pending.get(entry.id);
+      if (active) { pending.delete(entry.id); return; }
+    }
+    if (entry.action !== "finish" || active?.id !== entry.id) throw new Error("Inconsistent job queue");
+    if (entry.retry) insert(entry.retry);
+    if (entry.needsHuman) needsHuman.add(entry.needsHuman);
+    for (const id of entry.findings ?? []) findings.add(id);
+    active = undefined;
+    done++;
+  }
+
+  function append(entry: Entry) {
+    writeDurably(path, `${JSON.stringify(entry)}\n`, "a");
+    apply(entry);
+  }
+
+  readEntries(path).forEach(apply);
+  function add(jobs: Job[]) {
+    const fresh = [...new Map(jobs.filter((job) => !seen.has(job.id)).map((job) => [job.id, job])).values()];
+    if (!fresh.every(validJob)) throw new Error("Invalid queued job");
+    if (fresh.length) append({ action: "add", jobs: fresh });
+  }
+  function startNext() {
+    if (active) return active;
+    const job = order.map((kind) => [...pending.values()].find((item) => item.kind === kind)).find(Boolean);
+    if (job) append({ action: "start", id: job.id });
+    return job;
+  }
+  return { add, startNext, finish: (entry: Omit<Finish, "action">) => append({ ...entry, action: "finish" }),
+    get active() { return active; }, get pending() { return pending.size; }, get done() { return done; }, findings, needsHuman };
+}
