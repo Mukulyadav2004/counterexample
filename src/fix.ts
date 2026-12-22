@@ -1,14 +1,17 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { TargetConfig } from "./config.ts";
 import { readJson } from "./crew-queue.ts";
 import type { CrewStep, StepContext, StepResult } from "./crew-workflow.ts";
 import { fixesPaused, runFixAgent } from "./fix-agent.ts";
+import { replayFixed } from "./proof-checks.ts";
+import type { Suspect } from "./run-worker.ts";
 import { copyTest, fixRepo, inspectFix, resetCheckout, testCommand, testPaths } from "./fix-checkout.ts";
 
 export { fixesPaused } from "./fix-agent.ts";
 
-type Finding = { file: string; function: string; private?: boolean };
+type Finding = { file: string; function: string; private?: boolean } & Partial<Pick<Suspect, "rule" | "input" | "want">>;
 const unknown = (reason: string): StepResult => ({ verdict: "UNKNOWN", reason });
 const halt = (reason: string): StepResult => ({ verdict: "HALT", reason });
 
@@ -23,6 +26,15 @@ function promptFor(finding: Finding, paths: ReturnType<typeof testPaths>, comman
   ].join("\n");
 }
 
+async function alreadyFixed(repo: string, config: TargetConfig, finding: Finding, deadline: number) {
+  if (!finding.input || !finding.rule) return false;
+  const { function: fn, file, rule, input, want } = finding;
+  const adapters = fileURLToPath(new URL(`../targets/${config.name}/adapters.mjs`, import.meta.url));
+  const runs = await Promise.all([1, 2, 3].map(() =>
+    replayFixed({ fixed: repo, config, adapters, deadline }, { fn, file, rule, input, want: want ?? null, got: null })));
+  return runs.every((run) => run === "PROCEED");
+}
+
 async function attempt(config: TargetConfig, context: StepContext, finding: Finding, id: string): Promise<StepResult> {
   const { key, deadline } = context;
   const dir = resolve(context.dir);
@@ -34,6 +46,7 @@ async function attempt(config: TargetConfig, context: StepContext, finding: Find
   if (!repo) return halt("FIX_REPO must be separate from BASE_REPO");
   const paths = testPaths(repo, finding.file, id, config.resetPaths);
   const head = resetCheckout(repo, config.resetPaths);
+  if (await alreadyFixed(repo, config, finding, deadline)) return { verdict: "HALT", closed: true, reason: "An earlier fix closes this finding" };
   const command = testCommand(repo, config, paths);
   const test = copyTest(repo, paths, join(dir, "findings", `${id}.test.ts`));
   if (Date.now() >= deadline) return unknown("Fix job deadline reached before launch");

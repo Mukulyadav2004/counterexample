@@ -30,7 +30,7 @@ test("loadTarget loads both targets with defaults", () => {
   assert.deepEqual(omega.expected.chunks, ["SseDecoder"]);
   assert.equal(typeof omega.commands.testCommand, "string");
   assert.equal(typeof omega.commands.typecheckCommand, "string");
-  assert.equal(typeof omega.commands.coverageCommand, "string");
+  assert.equal(omega.commands.coverageCommand, undefined); // Omega has no coverage provider installed
 });
 
 test("loadTarget throws on missing required field", (t) => {

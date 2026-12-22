@@ -7,6 +7,7 @@ import { targetRepoDir, type TargetConfig } from "./config.ts";
 import type { Job } from "./crew-queue.ts";
 import type { CrewStep, StepContext, StepResult, StepTable } from "./crew-workflow.ts";
 import { createFixStep } from "./fix.ts";
+import { createProveStep } from "./prove.ts";
 import { listTargets } from "./manifest.ts";
 import { adapterList, isLimits, isSuspect } from "./rules.ts";
 import { startWorker, type Suspect, type WorkerJob, type WorkerResult } from "./run-worker.ts";
@@ -165,5 +166,6 @@ export function createCrewSteps(config: TargetConfig): StepTable {
     verify: verifyAndRecord,
     record: (input, context) => verifyAndRecord(input, context, true),
     fix: createFixStep(config),
+    prove: createProveStep(config),
   };
 }

@@ -67,7 +67,7 @@ function fixLink(value: unknown) {
 function findingsTable(visible: Finding[], events: Event[]) {
   const lines = visible.map((f) => {
     const event = latest(events, ({ type, data }) => data.findingId === f.id &&
-      (type === "fix-merged" || type === "fix-rejected" || type === "needs-human"));
+      (type === "fix-merged" || type === "fix-rejected" || type === "needs-human" || type === "closed"));
     const status = event?.type ?? f.status ?? (verdict(f.verdict) ? f.verdict : "UNKNOWN");
     return `| ${cell(f.function)} | ${cell(f.rule)} | ${exact(f.input)} | ${exact(f.want)} | ${exact(f.got)} | ${cell(f.callers)} | ${cell(status)} |`;
   });

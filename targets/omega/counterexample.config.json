@@ -14,7 +14,6 @@
   ],
   "testCommand": "pnpm --filter {package} exec vitest run {file}",
   "typecheckCommand": "pnpm --filter {package} typecheck",
-  "coverageCommand": "pnpm --filter {package} exec vitest run {file} --coverage.enabled --coverage.provider=v8 --coverage.reporter=lcov --coverage.include={source}",
   "testTemplate": "test-template.txt",
   "expected": {
     "sweep": [
@@ -24,5 +23,6 @@
     "chunks": [
       "SseDecoder"
     ]
-  }
+  },
+  "sonarProjectKey": "Mukulyadav2004_omega"
 }

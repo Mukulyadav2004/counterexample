@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual as equal } from "node:util";
-import type { TargetConfig } from "./config.ts";
+import { expandFolders, type TargetConfig } from "./config.ts";
 import { changes, git, packageFolder, relocatedTest } from "./fix-checkout.ts";
 import { startWorker, type Suspect } from "./run-worker.ts";
 import { renderTest } from "./verify-template.ts";
@@ -25,13 +25,6 @@ function digest(path: string) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-function tree(repo: string) {
-  return new Map(git(repo, "ls-tree", "-rz", "HEAD").split("\0").filter(Boolean).map((row) => {
-    const tab = row.indexOf("\t");
-    return [row.slice(tab + 1), row.slice(0, tab)];
-  }));
-}
-
 function permittedTest(checkout: Checkout, source: string, id: string, entry: string) {
   const { fixed, dir } = checkout;
   const test = join(dirname(source), `counterexample-${id}.test.ts`);
@@ -51,12 +44,9 @@ export function inspectPatch(checkout: Checkout, file: string, id: string, evide
   evidence.fixedSha256 = digest(fixedPath);
   if (changes(base).length || !evidence.baseSha256) throw new Error("unavailable baseline");
   if (!evidence.fixedSha256) return "Source file was removed or replaced";
-  if (evidence.baseCommit !== git(fixed, "rev-parse", "HEAD").trimEnd()) {
-    const left = tree(base), right = tree(fixed);
-    if ([...left.keys(), ...right.keys()].some((name) => name !== file && left.get(name) !== right.get(name))) return "Another file changed";
-  }
+  // The fix checkout may already hold earlier merged fixes. Only what this attempt changed is judged here.
   if (changes(fixed).some((entry) => entry.slice(3) !== file && !permittedTest(checkout, file, id, entry))) return "Another file changed";
-  if (evidence.baseSha256 === evidence.fixedSha256) return "Empty source diff";
+  if (!git(fixed, "diff", "--name-only", "-z", "HEAD", "--", file)) return "Empty source diff";
 }
 
 export function ownTests({ fixed, base, config }: Checkout, file: string) {
@@ -72,13 +62,13 @@ export function ownTests({ fixed, base, config }: Checkout, file: string) {
 function pathInPackage(file: string, prefix: string) { return !prefix || file.startsWith(`${prefix}${sep}`); }
 
 type Exit = { code: number | null; output: string; broken: boolean };
-export function runCheck(repo: string, deadline: number, command: string, args?: string[]): Promise<Exit> {
-  const timeout = Math.min(120_000, deadline - Date.now());
+export function runCheck(repo: string, deadline: number, command: string, args?: string[], env?: Record<string, string>): Promise<Exit> {
+  const timeout = Math.min(300_000, deadline - Date.now());
   if (timeout <= 0 || !command.trim()) return Promise.resolve({ code: null, output: "", broken: true });
   return new Promise((done) => {
     const child = spawn(command, args ?? [], { cwd: repo, shell: args === undefined, detached: true,
       env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR,
-        CI: "true", NO_COLOR: "1", npm_config_offline: "true" }, stdio: ["ignore", "pipe", "pipe"] });
+        CI: "true", NO_COLOR: "1", npm_config_offline: "true", ...env }, stdio: ["ignore", "pipe", "pipe"] });
     let output = "", broken = false;
     const end = () => {
       broken = true;
@@ -97,6 +87,7 @@ export function runCheck(repo: string, deadline: number, command: string, args?:
   });
 }
 
+const hook = new URL("./hook.mjs", import.meta.url).href;
 const template = `import assert from "node:assert/strict";
 import { test } from "node:test";
 {{imports}}
@@ -111,7 +102,8 @@ export async function failingOnBase(checkout: Checkout, id: string, suspect: Sus
   try {
     const test = join(temp, `${id}.test.mts`);
     writeFileSync(test, renderTest(template, { repoDir: base, config, adapters, timeoutMs: 0 }, temp, id, suspect));
-    const exit = await runCheck(base, deadline, process.execPath, ["--experimental-transform-types", "--test", "--test-reporter=tap", test]);
+    const exit = await runCheck(base, deadline, process.execPath, ["--no-warnings", "--experimental-transform-types", "--import", hook, "--test-reporter=tap", test],
+      { CX_WORKSPACES: JSON.stringify(expandFolders(base, config.workspaces)) });
     if (exit.broken) return "UNKNOWN";
     if (exit.code === 0) return "HALT";
     return exit.code === 1 && new RegExp(`^not ok 1 - ${id}:`, "m").test(exit.output) && /^\s+code: 'ERR_ASSERTION'$/m.test(exit.output)
@@ -119,7 +111,7 @@ export async function failingOnBase(checkout: Checkout, id: string, suspect: Sus
   } finally { rmSync(temp, { recursive: true, force: true }); }
 }
 
-export async function replayFixed({ fixed, config, adapters, deadline }: Checkout, finding: Suspect) {
+export async function replayFixed({ fixed, config, adapters, deadline }: Pick<Checkout, "fixed" | "config" | "adapters" | "deadline">, finding: Suspect) {
   const timeoutMs = Math.min(20_000, deadline - Date.now());
   if (timeoutMs <= 0 || finding.want === TIMING_WANT) return "UNKNOWN";
   const worker = startWorker(fixed, config);

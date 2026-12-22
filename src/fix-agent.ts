@@ -37,7 +37,8 @@ function missedModel(path: string, exit: Exit) {
 }
 
 function start(repo: string, prompt: string, logs: string) {
-  const childEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+  const childEnv = Object.fromEntries(Object.entries(process.env)
+    .filter(([key]) => !/^(?:GIT_|GH_|GITHUB_|SONAR_)/.test(key))); // the agent gets no repository or Sonar credentials
   childEnv.TIRION_HOME = env("FIXER_TIRION_HOME");
   const args = ["--prompt", prompt, "--cd", repo, "--mode", "build", "--access", "workspace",
     "--prompt-permission-mode", "fail-on-ask", "--format", "result-json", "--timeout", String(timeoutSeconds)];

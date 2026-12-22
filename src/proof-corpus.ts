@@ -15,7 +15,7 @@ export function textArgument(test: TextCase): Argument {
   return "input" in test ? test.input : test.probe.piece.repeat(test.count) + test.probe.tail;
 }
 
-export function textCorpus(witness: TextInput, seed: number, limits: number[], unknown: boolean): Corpus<TextCase> {
+export async function textCorpus(witness: TextInput, seed: number, limits: number[], unknown: boolean): Promise<Corpus<TextCase>> {
   const original = { piece: witness.piece, tail: witness.tail };
   const probes: Probe[] = [original, ...Array.from(textProbes(), ([piece, tail, marker]) => ({ piece, tail, marker }))];
   const ladder = [...new Set([1, 3, 7, ...textCounts(limits), witness.count])];
@@ -26,7 +26,7 @@ export function textCorpus(witness: TextInput, seed: number, limits: number[], u
   const raw = fc.string({ size, maxLength: 128 }).map((input) => ({ input }));
   return {
     ladder: probes.flatMap((probe) => ladder.map((count) => ({ probe, count }))),
-    random: fc.sample(fc.oneof({ weight: 4, arbitrary: repeat }, { weight: 1, arbitrary: raw }), options(seed)),
+    random: await fc.sample(fc.oneof({ weight: 4, arbitrary: repeat }, { weight: 1, arbitrary: raw }), options(seed)),
     edges: [...edges, ...(unknown ? unusual : [])].map((input) => ({ input })),
   };
 }
@@ -45,14 +45,14 @@ function byteStreams(label: string, template: Uint8Array) {
   return fc.oneof(bytes.map((part) => [...part]), edited).map((payload) => ({ label, payload }));
 }
 
-export function streamCorpus(adapter: Adapter, witness: ChunkInput, seed: number): Corpus<Stream> {
+export async function streamCorpus(adapter: Adapter, witness: ChunkInput, seed: number): Promise<Corpus<Stream>> {
   const ladder = adapter.inputs.map(([label, input]) => ({ label, payload: typeof input === "string" ? input : [...input] }));
   const arbitraries = adapter.inputs.map(([label, input]) => typeof input === "string"
     ? textStreams(label, input) : byteStreams(label, input));
   if (!arbitraries.length) throw new Error("no stream fixtures");
   if (witness.payload !== undefined) ladder.push({ label: witness.label, payload: witness.payload });
   return {
-    ladder, random: fc.sample(fc.oneof(...arbitraries), options(seed)),
+    ladder, random: await fc.sample(fc.oneof(...arbitraries), options(seed)),
     edges: adapter.inputs.flatMap(([label, input]) => edges.map((text) => ({ label,
       payload: typeof input === "string" ? text : [...Buffer.from(text)],
     }))),

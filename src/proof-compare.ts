@@ -82,7 +82,7 @@ type Note = (length: number, input: JsonValue, mismatch: ReturnType<typeof compa
 async function compareText(options: Options, base: Worker, pair: Pair, note: Note, input: Extract<RuleInput, { piece: string }>) {
   const { site, counts, rule } = options;
   const [old, fixed] = [options.base, options.fixed].map((dir) => targetsIn(join(dir, site.file)).find(({ fn }) => fn === site.fn));
-  const corpus = textCorpus(input, options.seed, [...(old?.limits ?? []), ...(fixed?.limits ?? [])], old?.param === "unknown");
+  const corpus = await textCorpus(input, options.seed, [...(old?.limits ?? []), ...(fixed?.limits ?? [])], old?.param === "unknown");
   const wants = rule === "front-text" ? await controls(options, base, corpus) : new Map<Probe, Expected>();
   for (const { category, cases } of batches(corpus, 128)) {
     const args = cases.map(textArgument);
@@ -110,7 +110,7 @@ async function compareStreams(options: Options, pair: Pair, note: Note, input: E
   const { site, adapters, counts } = options;
   const adapter = (await adapterList(adapters)).find(({ file, name }) => file === site.file && name === site.fn);
   if (!adapter) throw new Error("missing adapter");
-  for (const { category, cases } of batches(streamCorpus(adapter, input, options.seed), 32)) {
+  for (const { category, cases } of batches(await streamCorpus(adapter, input, options.seed), 32)) {
     const lengths = cases.map(({ payload }) => streamCuts(payload.length).length);
     const [before, after] = await pair({ ...site, rule: "proof", adapters, streams: cases }, lengths.reduce((a, b) => a + b, 0));
     counts[category] += cases.length;

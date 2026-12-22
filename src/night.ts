@@ -108,9 +108,30 @@ function publishFindings(dir: string, crew: Crew, log: Journal, canFix: boolean)
   return findings;
 }
 
-function rejectedFix(job: Job, result: StepResult, log: Journal, canFix: boolean) {
-  if (!canFix || job.kind !== "fix" || !job.findingId || result.verdict !== "HALT" || result.private === true) return {};
+const maxUnclear = 4;
+
+// The model was not reachable, or a check could not run. That is no verdict on the fix, so the same attempt is made again.
+function unclearFix(job: Job, result: StepResult, log: Journal) {
   const { id: jobId, findingId, attempt = 1 } = job;
+  const unclear = (typeof job.payload?.unclear === "number" ? job.payload.unclear : 0) + 1;
+  const reason = typeof result.reason === "string" ? result.reason : "No answer";
+  log.once("fix-unclear", `Fix ${attempt} for ${findingId} has no verdict: ${reason}`, { jobId, findingId: findingId!, attempt, reason });
+  if (unclear > maxUnclear) {
+    log.once("needs-human", `${findingId} needs a human`, { jobId, findingId: findingId!, reason });
+    return { needsHuman: findingId };
+  }
+  return { retry: { ...job, id: `fix-${findingId}-${attempt}-again-${unclear}`, payload: { ...job.payload, unclear } } };
+}
+
+function rejectedFix(job: Job, result: StepResult, log: Journal, canFix: boolean) {
+  if (!canFix || job.kind !== "fix" || !job.findingId || result.private === true) return {};
+  if (result.verdict === "UNKNOWN") return unclearFix(job, result, log);
+  if (result.verdict !== "HALT") return {};
+  const { id: jobId, findingId, attempt = 1 } = job;
+  if (result.closed === true) {
+    log.once("closed", `${findingId} is closed by an earlier fix`, { jobId, findingId });
+    return {};
+  }
   const { counterexample } = result;
   log.once("fix-rejected", `Fix ${attempt} rejected for ${findingId}`,
     { jobId, findingId, attempt, ...(counterexample !== undefined && { counterexample }) });
@@ -118,7 +139,8 @@ function rejectedFix(job: Job, result: StepResult, log: Journal, canFix: boolean
     log.once("needs-human", `${findingId} needs a human`, { jobId, findingId, reason: "Three rejected fixes" });
     return { needsHuman: findingId };
   }
-  return { retry: { ...job, id: `fix-${findingId}-${attempt + 1}`, attempt: attempt + 1, counterexample } };
+  const payload = { ...job.payload, unclear: 0 };
+  return { retry: { ...job, id: `fix-${findingId}-${attempt + 1}`, attempt: attempt + 1, payload, counterexample } };
 }
 
 function failJob(crew: Crew, log: Journal, job: Job, reason: string, findings: string[]) {
@@ -153,7 +175,7 @@ async function runJob(dir: string, crew: Crew, log: Journal, deadline: number, c
   if (typeof result.privateCount === "number" && result.privateCount > 0) {
     log.once("private-findings", `${result.privateCount} private finding(s)`, { jobId: job.id, count: result.privateCount });
   }
-  if (result.verdict === "UNKNOWN") {
+  if (result.verdict === "UNKNOWN" && job.kind !== "fix") {
     const reason = "Job checks were inconclusive";
     log.once("not-tested", reason, { jobId: job.id, reason, count: result.unknownCount ?? 1 });
   }
@@ -200,7 +222,7 @@ export async function runNight({ resumeOnly }: { resumeOnly: boolean }): Promise
     const log = journal(crew, history);
     unlisten = handleSignals(lock, log);
     const deadline = Date.parse(run.startedAt) + run.hours * hourMs;
-    const canFix = supports("fix", steps);
+    const canFix = config.fork !== undefined && supports("fix", steps); // without a fork there is no place for a fix
     if (!history.some(({ type }) => type === "start")) {
       const functions = listTargets(repo, config).length;
       log.append("start", `${run.target} at ${run.commit ?? "unrecorded commit"}: ${run.hours} hours, ${functions} functions`,
