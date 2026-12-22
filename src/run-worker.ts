@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { expandFolders, type TargetConfig } from "./config.ts";
+import { CALL_LIMIT_MS, isRuleInput, isSuspect, timeoutFinding, type Rule, type RuleInput, type TextInput } from "./rules.ts";
 
 const ROOT = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
 
@@ -16,19 +17,35 @@ export type EncodedValue = null | boolean | number | string | EncodedValue[]
   | { type: "map"; entries: [EncodedValue, EncodedValue][] }
   | { type: "set"; values: EncodedValue[] };
 
-export type WorkerJob = { file: string; fn: string; input?: unknown };
-// PROCEED means an outcome was observed, whether the target returned or threw.
-export type WorkerResult = Unknown
+type Location = { file: string; fn: string };
+export type WorkerJob = Location & (
+  | { rule?: undefined; input?: unknown }
+  | { rule: "front-text"; limits: number[] }
+  | { rule: "chunks"; adapters: string }
+  | { rule: "crash"; input: TextInput }
+);
+export type Suspect = Location & { rule: Rule; input: RuleInput; want: EncodedValue; got: EncodedValue };
+export type RuleResult = Unknown
+  | { status: "PROCEED"; suspects: []; checked: number }
+  | { status: "HALT"; suspects: Suspect[]; interrupted?: true };
+// For a plain call, PROCEED means an outcome was observed, even if it threw.
+export type WorkerResult = RuleResult
   | { status: "PROCEED"; value: EncodedValue }
   | { status: "PROCEED"; error: EncodedValue };
 
 const unknown = (reason: string): Unknown => ({ status: "UNKNOWN", reason });
 
-function parseReply(line: string): WorkerResult | undefined {
+function parseReply(line: string, ruleJob: boolean): WorkerResult | { probe: RuleInput | null } | undefined {
   try {
     const reply = JSON.parse(line);
     if (reply?.status === "UNKNOWN" && typeof reply.reason === "string") return reply;
-    if (reply?.status === "PROCEED" && Object.hasOwn(reply, "value") !== Object.hasOwn(reply, "error")) return reply;
+    if (ruleJob) {
+      if (reply?.probe === null || isRuleInput(reply?.probe)) return reply;
+      if (reply?.status === "HALT" && Array.isArray(reply.suspects) && reply.suspects.length && reply.suspects.every(isSuspect)) return reply;
+      if (reply?.status === "PROCEED" && Array.isArray(reply.suspects) && !reply.suspects.length && Number.isSafeInteger(reply.checked)) return reply;
+    } else if (reply?.status === "PROCEED" && Object.hasOwn(reply, "value") !== Object.hasOwn(reply, "error")) {
+      return reply;
+    }
   } catch {
     // An invalid response makes this child unusable.
   }
@@ -49,17 +66,17 @@ function spawnWorker(repoDir: string, config: Pick<TargetConfig, "workspaces">) 
   return child;
 }
 
-type Session = { child: ChildProcessWithoutNullStreams; finish?: (reply: WorkerResult) => void };
+type Session = { child: ChildProcessWithoutNullStreams; receive?: (line: string) => void; finish?: (reply: WorkerResult) => void };
 
 export function startWorker(repoDir: string, config: Pick<TargetConfig, "workspaces">) {
   let session: Session | undefined;
   let closed = false;
   let queue = Promise.resolve();
 
-  function drop(active: Session, reason: string) {
+  function drop(active: Session, reason: string | RuleResult) {
     if (session === active) session = undefined;
     active.child.kill("SIGKILL");
-    active.finish?.(unknown(reason));
+    active.finish?.(typeof reason === "string" ? unknown(reason) : reason);
   }
 
   function open(): Session {
@@ -67,9 +84,8 @@ export function startWorker(repoDir: string, config: Pick<TargetConfig, "workspa
     const active: Session = { child };
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
     lines.on("line", (line) => {
-      const reply = parseReply(line);
-      if (!reply || !active.finish) drop(active, "invalid worker response");
-      else active.finish(reply);
+      if (active.receive) active.receive(line);
+      else drop(active, "unexpected worker response");
     });
     child.once("error", () => drop(active, "worker failed to start"));
     child.stdin.on("error", () => drop(active, "worker input closed"));
@@ -87,10 +103,22 @@ export function startWorker(repoDir: string, config: Pick<TargetConfig, "workspa
     catch { return unknown("worker failed to start"); }
     return new Promise((done) => {
       const timer = setTimeout(() => drop(active, "timeout"), timeoutMs);
+      let probeTimer: ReturnType<typeof setTimeout> | undefined;
       active.finish = (reply) => {
         clearTimeout(timer);
-        active.finish = undefined;
+        clearTimeout(probeTimer);
+        active.finish = active.receive = undefined;
         done(reply);
+      };
+      active.receive = (response) => {
+        const reply = parseReply(response, job.rule !== undefined);
+        if (!reply) return drop(active, "invalid worker response");
+        if (!("probe" in reply)) return active.finish?.(reply);
+        const input = reply.probe;
+        clearTimeout(probeTimer);
+        probeTimer = input === null ? undefined : setTimeout(() => {
+          drop(active, { status: "HALT", suspects: [timeoutFinding(job, input)], interrupted: true });
+        }, CALL_LIMIT_MS);
       };
       active.child.stdin.write(line);
     });

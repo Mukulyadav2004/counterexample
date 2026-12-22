@@ -21,7 +21,7 @@ test("CLI prints command list and exits 2 on unknown command", () => {
 });
 
 test("CLI prints not built yet and exits 2 for a stub command", () => {
-  const result = runCli("selftest");
+  const result = runCli("doctor");
 
   assert.equal(result.status, 2);
   assert.equal(result.stdout.trim(), "not built yet");

@@ -36,7 +36,7 @@ function notBuiltYet(): void {
   process.exit(2);
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const cmd = process.argv[2];
   if (!cmd || !COMMANDS.includes(cmd as Command)) {
     printCommands();
@@ -49,6 +49,9 @@ function main(): void {
       return;
 
     case "selftest":
+      await (await import("./selftest.ts")).selftestCommand(process.argv.slice(3));
+      return;
+
     case "doctor":
     case "night":
     case "resume":
@@ -58,4 +61,4 @@ function main(): void {
   }
 }
 
-main();
+await main();

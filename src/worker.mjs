@@ -4,6 +4,7 @@ import net from "node:net";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
+import { adapterList, chunks, chunksReply, crash, frontText, isLimits, isTextInput, ruleReply } from "./rules.ts";
 
 const refuseNetwork = () => { throw new Error("network is off in the worker"); };
 net.Socket.prototype.connect = refuseNetwork;
@@ -41,16 +42,38 @@ function encode(value) {
 
 const unknown = (reason) => ({ status: "UNKNOWN", reason });
 
+const watch = (input) => new Promise((done, reject) => {
+  send(`${JSON.stringify({ probe: input })}\n`, (error) => error ? reject(error) : done());
+});
+
+async function runRule(job, module) {
+  if (job.rule === "chunks" && typeof job.adapters === "string") {
+    const adapters = await adapterList(job.adapters);
+    const adapter = adapters.find(({ name, file }) => name === job.fn && file === job.file);
+    if (!adapter) return unknown("adapter not found");
+    return chunksReply(await chunks(adapter, module, watch), adapter, encode);
+  }
+  const fn = module[job.fn];
+  if (typeof fn !== "function") return unknown("export is not a function");
+  if (job.rule === "front-text" && isLimits(job.limits)) return ruleReply(await frontText(fn, job.limits, watch), job, encode);
+  if (job.rule === "crash" && isTextInput(job.input)) return ruleReply(await crash(fn, job.input, watch), job, encode);
+  return unknown("invalid rule job");
+}
+
 async function run(line) {
-  let job, fn;
+  let job, module;
   try {
     job = JSON.parse(line);
     if (typeof job?.file !== "string" || typeof job.fn !== "string") return unknown("invalid job");
-    const module = await import(pathToFileURL(resolve(process.argv[2], job.file)).href);
-    fn = Object.hasOwn(module, job.fn) ? module[job.fn] : undefined;
+    module = await import(pathToFileURL(resolve(process.argv[2], job.file)).href);
   } catch {
     return unknown(job === undefined ? "invalid job" : "module load failed");
   }
+  if (job.rule !== undefined) {
+    try { return await runRule(job, module); }
+    catch { return unknown("rule check failed"); }
+  }
+  const fn = module[job.fn];
   if (typeof fn !== "function") return unknown("export is not a function");
   let value, threw = false;
   try {
