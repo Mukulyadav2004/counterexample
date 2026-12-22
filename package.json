@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.18 <23"
+  },
   "dependencies": {
     "@future-agi/omega-core": "1.9.0",
     "fast-check": "5.0.1"
@@ -10,5 +13,16 @@
   "devDependencies": {
     "@types/node": "22.20.8",
     "typescript": "5.9.3"
+  },
+  "scripts": {
+    "test": "node --test test/**/*.test.ts",
+    "coverage": "rm -rf coverage/v8 && mkdir -p coverage && NODE_V8_COVERAGE=coverage/v8 node --test --experimental-test-coverage --test-coverage-include='src/**' --test-reporter=spec && node src/coverage-to-lcov.ts",
+    "typecheck": "node src/cli.ts typecheck",
+    "targets": "node src/cli.ts targets",
+    "selftest": "node src/cli.ts selftest",
+    "doctor": "node src/cli.ts doctor",
+    "night": "node src/cli.ts night",
+    "resume": "node src/cli.ts resume",
+    "report": "node src/cli.ts report"
   }
 }
