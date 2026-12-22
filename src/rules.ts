@@ -1,7 +1,8 @@
 import { isDeepStrictEqual, types } from "node:util";
 
 export type TextInput = { piece: string; count: number; tail: string };
-export type ChunkInput = { adapter: string; label: string; cut: number | "each" };
+export type StreamPayload = string | number[];
+export type ChunkInput = { adapter: string; label: string; cut: number | "each"; payload?: StreamPayload };
 export type RuleInput = TextInput | ChunkInput;
 export type Rule = "front-text" | "chunks" | "crash";
 export type Finding = { rule: Rule; input: RuleInput; want: unknown; got: unknown };
@@ -69,7 +70,7 @@ function deeplyNested(text: string): boolean {
 
 type Outcome = { value: unknown } | { error: unknown } | { ignored: true };
 
-class Checks {
+export class Checks {
   findings = new Map<Rule, Finding>();
   watch: Watch;
 
@@ -123,7 +124,7 @@ export async function frontText(fn: (text: string) => unknown, limits: number[],
   return { findings: [...checks.findings.values()], checked };
 }
 
-function textCall(checks: Checks, fn: (text: string) => unknown, input: TextInput) {
+export function textCall(checks: Checks, fn: (text: string) => unknown, input: TextInput) {
   const text = input.piece.repeat(input.count) + input.tail;
   return checks.call(input, text, () => fn(text));
 }
@@ -139,7 +140,7 @@ function* cuts(input: Part): Generator<[ChunkInput["cut"], Part[]]> {
   yield ["each", Array.from({ length: input.length }, (_, i) => input.slice(i, i + 1))];
 }
 
-function copyPart(part: Part): Part {
+export function copyPart(part: Part): Part {
   if (typeof part === "string") return part;
   return Buffer.isBuffer(part) ? Buffer.from(part) : part.slice();
 }
@@ -178,7 +179,9 @@ export function isRuleInput(input: unknown): input is RuleInput {
   if ("piece" in input) return typeof input.piece === "string" && "tail" in input && typeof input.tail === "string"
     && "count" in input && typeof input.count === "number" && Number.isSafeInteger(input.count) && input.count >= 0;
   return "adapter" in input && typeof input.adapter === "string" && "label" in input && typeof input.label === "string"
-    && "cut" in input && (input.cut === "each" || (typeof input.cut === "number" && Number.isSafeInteger(input.cut) && input.cut >= 0));
+    && "cut" in input && (input.cut === "each" || (typeof input.cut === "number" && Number.isSafeInteger(input.cut) && input.cut >= 0))
+    && (!("payload" in input) || typeof input.payload === "string" || (Array.isArray(input.payload)
+      && input.payload.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)));
 }
 
 export function isTextInput(input: unknown): input is TextInput {

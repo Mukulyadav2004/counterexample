@@ -23,6 +23,7 @@ export type WorkerJob = Location & (
   | { rule: "front-text"; limits: number[] }
   | { rule: "chunks"; adapters: string }
   | { rule: "crash"; input: TextInput }
+  | { rule: "replay"; input: RuleInput; adapters?: string }
 );
 export type Suspect = Location & { rule: Rule; input: RuleInput; want: EncodedValue; got: EncodedValue };
 export type RuleResult = Unknown
@@ -30,8 +31,8 @@ export type RuleResult = Unknown
   | { status: "HALT"; suspects: Suspect[]; interrupted?: true };
 // For a plain call, PROCEED means an outcome was observed, even if it threw.
 export type WorkerResult = RuleResult
-  | { status: "PROCEED"; value: EncodedValue }
-  | { status: "PROCEED"; error: EncodedValue };
+  | { status: "PROCEED"; value: EncodedValue; stream?: import("./rules.ts").StreamPayload }
+  | { status: "PROCEED"; error: EncodedValue; crash?: true };
 
 const unknown = (reason: string): Unknown => ({ status: "UNKNOWN", reason });
 
@@ -39,8 +40,8 @@ function parseReply(line: string, ruleJob: boolean): WorkerResult | { probe: Rul
   try {
     const reply = JSON.parse(line);
     if (reply?.status === "UNKNOWN" && typeof reply.reason === "string") return reply;
+    if (reply?.probe === null || isRuleInput(reply?.probe)) return reply;
     if (ruleJob) {
-      if (reply?.probe === null || isRuleInput(reply?.probe)) return reply;
       if (reply?.status === "HALT" && Array.isArray(reply.suspects) && reply.suspects.length && reply.suspects.every(isSuspect)) return reply;
       if (reply?.status === "PROCEED" && Array.isArray(reply.suspects) && !reply.suspects.length && Number.isSafeInteger(reply.checked)) return reply;
     } else if (reply?.status === "PROCEED" && Object.hasOwn(reply, "value") !== Object.hasOwn(reply, "error")) {
@@ -111,13 +112,14 @@ export function startWorker(repoDir: string, config: Pick<TargetConfig, "workspa
         done(reply);
       };
       active.receive = (response) => {
-        const reply = parseReply(response, job.rule !== undefined);
+        const reply = parseReply(response, job.rule !== undefined && job.rule !== "replay");
         if (!reply) return drop(active, "invalid worker response");
         if (!("probe" in reply)) return active.finish?.(reply);
         const input = reply.probe;
         clearTimeout(probeTimer);
         probeTimer = input === null ? undefined : setTimeout(() => {
-          drop(active, { status: "HALT", suspects: [timeoutFinding(job, input)], interrupted: true });
+          drop(active, job.rule === "replay" ? "timeout" :
+            { status: "HALT", suspects: [timeoutFinding(job, input)], interrupted: true });
         }, CALL_LIMIT_MS);
       };
       active.child.stdin.write(line);
