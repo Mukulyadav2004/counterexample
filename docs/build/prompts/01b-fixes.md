@@ -1,0 +1,7 @@
+Read AGENTS.md, package.json, src/cli.ts, src/coverage-to-lcov.ts and .github/workflows/ci.yml. A review of step 1 found these faults. Fix all of them.
+1. src/coverage-to-lcov.ts reports lines as covered that never ran: it says 100% for src/cli.ts where Node says 59%. Delete the file. Node 22 writes lcov itself: node --test --experimental-test-coverage --test-coverage-include='src/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info. The folder coverage/ must exist first.
+2. In package.json the test pattern is not quoted, so the shell expands it, and as soon as a test sits in a subfolder the other tests are skipped. Quote it as 'test/**/*.test.ts' in the test and the coverage script.
+3. The typecheck script goes through src/cli.ts. Make it tsc -p tsconfig.json and remove typecheck from the CLI.
+4. In ci.yml the secrets context cannot be used in the if of a step, so GitHub rejects the whole workflow. Put SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }} in the env of the job and use if: env.SONAR_TOKEN != ''. Pin SonarSource/sonarqube-scan-action to @v6, not @master.
+5. test/config.test.ts writes a folder into targets/. Let loadTarget take an optional second argument, the folder that holds the targets, and use a temporary folder in the test.
+6. test/cli.test.ts: also test a command that is not built yet (prints "not built yet", exit 2) and the targets command.

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync, mkdirSync, writeFileSync } from "node:fs";
+import { rmSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { env, loadTarget } from "../src/config.ts";
@@ -33,10 +33,12 @@ test("loadTarget loads both targets with defaults", () => {
   assert.equal(typeof omega.commands.coverageCommand, "string");
 });
 
-test("loadTarget throws on missing required field", () => {
-  const rootTargets = join(process.cwd(), "targets");
-  const unique = `__test_missing_field__${Math.random().toString(16).slice(2)}`;
-  const dir = join(rootTargets, unique);
+test("loadTarget throws on missing required field", (t) => {
+  const targetsDir = mkdtempSync(join(process.cwd(), ".test-targets-"));
+  t.after(() => rmSync(targetsDir, { recursive: true, force: true }));
+
+  const name = "missing-field";
+  const dir = join(targetsDir, name);
   mkdirSync(dir);
   writeFileSync(
     join(dir, "counterexample.config.json"),
@@ -44,11 +46,7 @@ test("loadTarget throws on missing required field", () => {
     "utf8",
   );
 
-  try {
-    assert.throws(() => loadTarget(unique), /Missing required field: packageName/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  assert.throws(() => loadTarget(name, targetsDir), /Missing required field: packageName/);
 });
 
 test("env throws on missing environment value", () => {

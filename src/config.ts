@@ -89,8 +89,8 @@ function optCommands(obj: AssertRecord): TargetCommands {
   return commands;
 }
 
-export function loadTarget(name: string): TargetConfig {
-  const file = join(ROOT, "targets", name, "counterexample.config.json");
+export function loadTarget(name: string, targetsDir = join(ROOT, "targets")): TargetConfig {
+  const file = join(targetsDir, name, "counterexample.config.json");
   if (!existsSync(file)) throw new Error(`Unknown target: ${name}`);
 
   const parsed = JSON.parse(readFileSync(file, "utf8") as string) as JsonValue;

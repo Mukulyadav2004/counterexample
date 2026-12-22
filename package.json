@@ -15,9 +15,9 @@
     "typescript": "5.9.3"
   },
   "scripts": {
-    "test": "node --test test/**/*.test.ts",
-    "coverage": "rm -rf coverage/v8 && mkdir -p coverage && NODE_V8_COVERAGE=coverage/v8 node --test --experimental-test-coverage --test-coverage-include='src/**' --test-reporter=spec && node src/coverage-to-lcov.ts",
-    "typecheck": "node src/cli.ts typecheck",
+    "test": "node --test 'test/**/*.test.ts'",
+    "coverage": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include='src/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'test/**/*.test.ts'",
+    "typecheck": "tsc -p tsconfig.json",
     "targets": "node src/cli.ts targets",
     "selftest": "node src/cli.ts selftest",
     "doctor": "node src/cli.ts doctor",
