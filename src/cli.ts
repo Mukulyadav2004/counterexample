@@ -78,10 +78,16 @@ async function main(): Promise<void> {
       verifyLogCommand(process.argv.slice(3));
       return;
 
+    case "report": {
+      const [dir, extra] = process.argv.slice(3);
+      if (!dir || extra) { console.error("Usage: report <run-folder>"); process.exitCode = 2; return; }
+      await (await import("./report.ts")).writeReport(dir);
+      return;
+    }
+
     case "doctor":
     case "night":
     case "resume":
-    case "report":
       notBuiltYet();
       return;
   }

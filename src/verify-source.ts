@@ -100,6 +100,18 @@ function componentGroups(suspects: Suspect[], sources: Map<string, Source>) {
   return components;
 }
 
+function countCallers(sources: Map<string, Pick<Source, "names">>, ownFile: string, fn: string) {
+  let count = 0;
+  for (const [file, source] of sources) if (file !== ownFile && source.names.has(fn)) count++;
+  return count;
+}
+
+export function indexCallers(repo: string, config: Pick<TargetConfig, "sources">) {
+  const files = new Set(expandFolders(repo, config.sources).flatMap((dir) => [...sourceFiles(dir)]));
+  const sources = new Map([...files].map((file) => [relative(repo, file), scan(file, repo, () => undefined)]));
+  return (file: string, fn: string) => countCallers(sources, relative(repo, resolve(repo, file)), fn);
+}
+
 export function groupFindings(repo: string, config: TargetConfig, suspects: Suspect[]): Group[] {
   if (!suspects.length) return [];
   const sources = sourceIndex(repo, config);
@@ -112,7 +124,7 @@ export function groupFindings(repo: string, config: TargetConfig, suspects: Susp
   return componentGroups([...unique.values()], sources).map((members) => {
     const sorted = members.sort((a, b) => a.file.localeCompare(b.file) || a.fn.localeCompare(b.fn));
     const suspect = sorted.find((a) => !sorted.some((b) => related(a, b, sources))) ?? sorted[0];
-    const callers = [...sources].filter(([file, source]) => file !== suspect.file && source.names.has(suspect.fn)).length;
+    const callers = countCallers(sources, suspect.file, suspect.fn);
     return { suspect, callers, private: sorted.some(({ file, fn }) => isPrivate(file, fn)),
       alsoAffects: sorted.filter((member) => member !== suspect).map(({ file, fn }) => ({ file, function: fn })) };
   });

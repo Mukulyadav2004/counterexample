@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeDurably } from "./durable-file.ts";
+import { hasCode, writeDurably } from "./durable-file.ts";
 
 const FIRST_PREV = "0".repeat(64);
 const LF = 0x0a;
@@ -42,6 +42,24 @@ function scan(bytes: Buffer): Scan {
 export function verifyLog(path: string): LogVerification {
   const result = scan(readFileSync(path));
   return result.ok ? { ok: true, count: result.count } : result;
+}
+
+export function readLog(dir: string): LogEntry[] {
+  const journal = join(dir, "night.jsonl");
+  let bytes: Buffer;
+  try { bytes = readFileSync(journal); }
+  catch (error) { if (hasCode(error, "ENOENT")) return []; throw error; }
+  const result = scan(bytes);
+  if (!result.ok) throw new Error(`Invalid log at line ${result.line}`);
+  if (!result.count) return [];
+  return bytes.toString("utf8").slice(0, -1).split("\n").map((line, index) => {
+    const entry = JSON.parse(line) as LogEntry;
+    if (entry.seq !== index + 1 || typeof entry.at !== "string" || !Number.isFinite(Date.parse(entry.at)) ||
+        typeof entry.role !== "string" || typeof entry.type !== "string" || typeof entry.text !== "string") {
+      throw new Error(`Invalid log entry at line ${index + 1}`);
+    }
+    return entry;
+  });
 }
 
 function recover(path: string) {
