@@ -1,8 +1,9 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { relative } from "node:path";
 import type { TargetConfig } from "./config.ts";
-import { openQueue } from "./crew-queue.ts";
+import { openQueue, type Job } from "./crew-queue.ts";
 import { runWorkflow, supports, type StepTable } from "./crew-workflow.ts";
+import { fixesPaused } from "./fix.ts";
 import type { ModelOptions } from "./local-model.ts";
 import { openLog } from "./log.ts";
 import { createScout, recordTried } from "./scout.ts";
@@ -15,13 +16,14 @@ export function openCrew(dir: string, repo: string, config: Pick<TargetConfig, "
   const scout = createScout(dir, repo, config, log, model);
   async function startNext(deadline: number) {
     if (Date.now() >= deadline) return;
-    let job = queue.startNext();
+    const eligible = (job: Job) => job.kind !== "fix" || !fixesPaused(dir);
+    let job = queue.startNext(eligible);
     if (!job && supports("deep", steps)) {
       const pick = await scout.pick(deadline);
       if (!pick || Date.now() >= deadline) return;
       queue.add([{ id: randomUUID(), kind: "deep", payload: { file: relative(repo, pick.file), fn: pick.fn,
         param: pick.param, limits: pick.limits, seed: randomInt(2 ** 32), triedTarget: pick.target, codeHash: pick.codeHash } }]);
-      job = queue.startNext();
+      job = queue.startNext(eligible);
     }
     const { triedTarget, codeHash } = job?.payload ?? {};
     if (job?.kind === "deep" && typeof triedTarget === "string" && typeof codeHash === "string") {

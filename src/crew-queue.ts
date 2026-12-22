@@ -81,9 +81,9 @@ export function openQueue(dir: string) {
     if (!fresh.every(validJob)) throw new Error("Invalid queued job");
     if (fresh.length) append({ action: "add", jobs: fresh });
   }
-  function startNext() {
+  function startNext(eligible: (job: Job) => boolean = () => true) {
     if (active) return active;
-    const job = order.map((kind) => [...pending.values()].find((item) => item.kind === kind)).find(Boolean);
+    const job = order.map((kind) => [...pending.values()].find((item) => item.kind === kind && eligible(item))).find(Boolean);
     if (job) append({ action: "start", id: job.id });
     return job;
   }

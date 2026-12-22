@@ -15,7 +15,7 @@
     "typescript": "5.9.3"
   },
   "scripts": {
-    "test": "node --test 'test/**/*.test.ts'",
+    "test": "node --test --test-concurrency=4 'test/**/*.test.ts'",
     "coverage": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include='src/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'test/**/*.test.ts'",
     "typecheck": "tsc -p tsconfig.json",
     "targets": "node src/cli.ts targets",
