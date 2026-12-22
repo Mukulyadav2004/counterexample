@@ -1,0 +1,221 @@
+import { mkdirSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { JsonObject } from "@future-agi/omega-core";
+import { env, loadTarget, targetRepoDir, type TargetConfig } from "./config.ts";
+import { openCrew } from "./crew.ts";
+import { stopLeftoverAgent } from "./crew-agent.ts";
+import { readJson, saveJson, type Job } from "./crew-queue.ts";
+import { createCrewSteps, createSweepJobs } from "./crew-steps.ts";
+import { supports, type StepResult } from "./crew-workflow.ts";
+import { hasCode } from "./durable-file.ts";
+import { acquireLock, type RunLock } from "./lock.ts";
+import { readLog, type LogEntry } from "./log.ts";
+import { listTargets } from "./manifest.ts";
+import { writeReport } from "./report.ts";
+
+type Run = { target: string; commit: string | null; startedAt: string; hours: number; finished?: true };
+type Crew = ReturnType<typeof openCrew>;
+const hourMs = 3_600_000;
+const runName = (ms: number) => new Date(ms).toISOString().replace("T", "-").replaceAll(":", "-").slice(0, -1);
+const metadata = (dir: string) => readJson<Run>(join(dir, "run.json"));
+const dataOf = (entry: LogEntry) => entry.data as JsonObject | null;
+
+function entries(dir: string) {
+  try { return readdirSync(dir, { withFileTypes: true }); }
+  catch (error) { if (hasCode(error, "ENOENT")) return []; throw error; }
+}
+
+function newest(root: string, target: string) {
+  const dirs = entries(root).filter((entry) => entry.isDirectory() && /^\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.\d{3}$/.test(entry.name));
+  for (const name of dirs.map(({ name }) => name).sort().reverse()) {
+    const dir = join(root, name);
+    const run = metadata(dir);
+    if (run?.target === target && !run.finished) return dir;
+  }
+}
+
+function newRun(root: string, config: TargetConfig) {
+  const raw = env("HOURS");
+  const hours = Number(raw);
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw.trim()) || hours <= 0 || !Number.isFinite(hourMs * hours)) {
+    throw new Error("HOURS must be a positive decimal number");
+  }
+  mkdirSync(root, { recursive: true });
+  for (let ms = Date.now(); ; ms++) {
+    const dir = join(root, runName(ms));
+    try { mkdirSync(dir, { mode: 0o700 }); }
+    catch (error) { if (hasCode(error, "EEXIST")) continue; throw error; }
+    const lock = acquireLock(dir);
+    const run: Run = { target: config.name, commit: config.commit ?? null, startedAt: lock.owner.startedAt, hours };
+    try { saveJson(dir, "run.json", run); }
+    catch (error) { lock.release(); throw error; }
+    return { dir, lock, run, resumed: false };
+  }
+}
+
+function openRun(root: string, config: TargetConfig, resumeOnly: boolean) {
+  for (;;) {
+    const dir = newest(root, config.name);
+    if (!dir) return resumeOnly ? undefined : newRun(root, config);
+    const lock = acquireLock(dir);
+    let run: Run | undefined;
+    try {
+      run = metadata(dir);
+      if (run && !run.finished) return { dir, lock, run, resumed: true };
+    } finally {
+      // Another process may have finalized the run before we took its lock.
+      if (!run || run.finished) lock.release();
+    }
+  }
+}
+
+function journal(crew: Crew, history: LogEntry[]) {
+  const append = (type: string, text: string, data?: JsonObject) => crew.log.append({ role: "crew", type, text, data });
+  const key = (type: string, data: JsonObject | null) => JSON.stringify([type, data?.jobId ?? data?.findingId]);
+  const seen = new Set(history.map((entry) => key(entry.type, dataOf(entry))));
+  let findings = history.reduce((n, entry) => n + (entry.type === "finding" ? 1 :
+    entry.type === "private-findings" ? Number(dataOf(entry)?.count ?? 0) : 0), 0);
+  let unknown = history.some(({ type }) => type === "not-tested");
+  function once(type: string, text: string, data: JsonObject) {
+    const id = key(type, data);
+    if (seen.has(id)) return;
+    append(type, text, data);
+    seen.add(id);
+    if (type === "finding") findings++;
+    if (type === "private-findings") findings += Number(data.count);
+    if (type === "not-tested") unknown = true;
+  }
+  return { append, once, get findings() { return findings; }, get unknown() { return unknown; } };
+}
+
+type Journal = ReturnType<typeof journal>;
+
+// Verification publishes files before the workflow checkpoints. Recover even those orphaned by a crash.
+function publishFindings(dir: string, crew: Crew, log: Journal, canFix: boolean) {
+  const findings: string[] = [];
+  const folder = join(dir, "findings");
+  for (const { name } of entries(folder)) {
+    if (!/^F-\d{3,}\.json$/.test(name)) continue;
+    const record = readJson<{ function: string; file: string; rule: string; private?: boolean }>(join(folder, name));
+    if (!record || record.private) continue;
+    const findingId = name.slice(0, -5);
+    if (canFix) crew.queue.add([{ id: `fix-${findingId}-1`, kind: "fix", findingId, attempt: 1 }]);
+    log.once("finding", `${findingId}: ${record.function} violates ${record.rule}`,
+      { findingId, function: record.function, file: record.file, rule: record.rule });
+    if (!crew.queue.findings.has(findingId)) findings.push(findingId);
+  }
+  return findings;
+}
+
+function rejectedFix(job: Job, result: StepResult, log: Journal, canFix: boolean) {
+  if (!canFix || job.kind !== "fix" || !job.findingId || result.verdict !== "HALT" || result.private === true) return {};
+  const { id: jobId, findingId, attempt = 1 } = job;
+  const { counterexample } = result;
+  log.once("fix-rejected", `Fix ${attempt} rejected for ${findingId}`,
+    { jobId, findingId, attempt, ...(counterexample !== undefined && { counterexample }) });
+  if (attempt >= 3) {
+    log.once("needs-human", `${findingId} needs a human`, { jobId, findingId, reason: "Three rejected fixes" });
+    return { needsHuman: findingId };
+  }
+  return { retry: { ...job, id: `fix-${findingId}-${attempt + 1}`, attempt: attempt + 1, counterexample } };
+}
+
+function failJob(crew: Crew, log: Journal, job: Job, reason: string, findings: string[]) {
+  log.once("job-failed", `${job.kind} job ${job.id} failed: ${reason}`, { jobId: job.id, reason });
+  log.once("not-tested", reason, { jobId: job.id, reason });
+  crew.queue.finish({ id: job.id, failed: true, findings });
+}
+
+function recoverActive(crew: Crew, log: Journal, history: LogEntry[], findings: string[], deadline: number) {
+  const job = crew.queue.active;
+  const repeated = job && history.some((entry) => entry.type === "restart" && dataOf(entry)?.jobId === job.id);
+  log.append("restart", job ? `Restarted with active ${job.kind} job ${job.id}` : "Restarted with no active job",
+    { jobId: job?.id ?? null });
+  if (job && (repeated || Date.now() >= deadline)) {
+    failJob(crew, log, job, repeated ? "Still active after the previous restart" : "Run deadline reached", findings);
+  }
+}
+
+async function runJob(dir: string, crew: Crew, log: Journal, deadline: number, canFix: boolean) {
+  let completed: Awaited<ReturnType<Crew["runNext"]>>;
+  try { completed = await crew.runNext(deadline); }
+  catch (error) {
+    const job = crew.queue.active;
+    if (!job) throw error;
+    // Do not copy exception messages from target code or future fix steps into the log.
+    failJob(crew, log, job, "Job execution threw", publishFindings(dir, crew, log, canFix));
+    return true;
+  }
+  if (!completed) return false;
+  const { job, result } = completed;
+  const findings = publishFindings(dir, crew, log, canFix);
+  if (typeof result.privateCount === "number" && result.privateCount > 0) {
+    log.once("private-findings", `${result.privateCount} private finding(s)`, { jobId: job.id, count: result.privateCount });
+  }
+  if (result.verdict === "UNKNOWN") {
+    const reason = "Job checks were inconclusive";
+    log.once("not-tested", reason, { jobId: job.id, reason, count: result.unknownCount ?? 1 });
+  }
+  crew.queue.finish({ id: job.id, findings, ...rejectedFix(job, result, log, canFix) });
+  return true;
+}
+
+async function runLoop(dir: string, crew: Crew, log: Journal, deadline: number, canFix: boolean) {
+  const heartbeat = setInterval(() => {
+    const data = { done: crew.queue.done, waiting: crew.queue.pending, findings: log.findings, step: crew.currentStep };
+    log.append("heartbeat", `${data.done} jobs done, ${data.waiting} waiting, ${data.findings} findings; step: ${data.step ?? "idle"}`, data);
+  }, 60_000);
+  try {
+    while (Date.now() < deadline) {
+      if (!await runJob(dir, crew, log, deadline, canFix)) await sleep(Math.min(5_000, Math.max(0, deadline - Date.now())));
+    }
+  } finally { clearInterval(heartbeat); }
+}
+
+function handleSignals(lock: RunLock, log: Journal) {
+  const stop = (signal: "SIGINT" | "SIGTERM", code: number) => {
+    try { log.append("signal", `Interrupted by ${signal}`, { signal }); }
+    finally { lock.release(); process.exit(code); }
+  };
+  const interrupt = () => stop("SIGINT", 130);
+  const terminate = () => stop("SIGTERM", 143);
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", terminate);
+  return () => { process.off("SIGINT", interrupt); process.off("SIGTERM", terminate); };
+}
+
+export async function runNight({ resumeOnly }: { resumeOnly: boolean }): Promise<number> {
+  const config = loadTarget(env("TARGET"));
+  const opened = openRun(process.env.RUNS_DIR || "runs", config, resumeOnly);
+  if (!opened) { console.error(`No unfinished run for ${config.name}`); return 2; }
+  const { dir, lock, run, resumed } = opened;
+  let unlisten: (() => void) | undefined;
+  try {
+    stopLeftoverAgent(dir);
+    const repo = targetRepoDir(config.name);
+    const steps = createCrewSteps(config);
+    const crew = openCrew(dir, repo, config, steps);
+    const history = readLog(dir);
+    const log = journal(crew, history);
+    unlisten = handleSignals(lock, log);
+    const deadline = Date.parse(run.startedAt) + run.hours * hourMs;
+    const canFix = supports("fix", steps);
+    if (!history.some(({ type }) => type === "start")) {
+      const functions = listTargets(repo, config).length;
+      log.append("start", `${run.target} at ${run.commit ?? "unrecorded commit"}: ${run.hours} hours, ${functions} functions`,
+        { target: run.target, commit: run.commit, hours: run.hours, functions, startedAt: run.startedAt });
+    }
+    if (!crew.queue.hasSweep && Date.now() < deadline) crew.queue.add(await createSweepJobs(config));
+    if (resumed) recoverActive(crew, log, history, publishFindings(dir, crew, log, canFix), deadline);
+    await runLoop(dir, crew, log, deadline, canFix);
+    const incomplete = crew.queue.pending > 0 || !crew.queue.done;
+    if (incomplete) log.once("not-tested", "Run deadline reached before checks were completed", { reason: "Run deadline reached" });
+    const verdict = log.findings ? "HALT" : log.unknown ? "UNKNOWN" : "PROCEED";
+    log.append("run-result", verdict, { verdict });
+    log.append("end", `Run ended: ${crew.queue.done} jobs done, ${log.findings} findings`);
+    await writeReport(dir);
+    saveJson(dir, "run.json", { ...run, finished: true });
+    return 0;
+  } finally { unlisten?.(); lock.release(); }
+}

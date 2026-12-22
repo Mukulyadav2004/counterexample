@@ -79,9 +79,12 @@ async function main(): Promise<void> {
       return;
     }
 
-    case "doctor":
     case "night":
     case "resume":
+      process.exitCode = await (await import("./night.ts")).runNight({ resumeOnly: cmd === "resume" });
+      return;
+
+    case "doctor":
       notBuiltYet();
       return;
   }

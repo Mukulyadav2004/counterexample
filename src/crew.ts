@@ -29,14 +29,21 @@ export function openCrew(dir: string, repo: string, config: Pick<TargetConfig, "
     }
     return job;
   }
+  let currentStep: string | null = null;
   async function runNext(deadline: number) {
     const job = await startNext(deadline);
     if (!job) return;
-    const result = await runWorkflow({ job, dir, deadline }, steps,
-      (step) => log.append({ role: "crew", type: "step", text: step, data: { jobId: job.id } }),
-      (step, kept) => log.append({ role: "crew", type: "resumed",
-        text: `resumed ${job.id} at ${step}, ${kept} finished steps kept, 0 repeated` }));
-    return { job, result };
+    try {
+      const result = await runWorkflow({ job, dir, deadline }, steps, (step) => {
+        currentStep = step;
+        log.append({ role: "crew", type: "step", text: step, data: { jobId: job.id } });
+      }, (step, kept) => {
+        currentStep = step;
+        log.append({ role: "crew", type: "resumed",
+          text: `resumed ${job.id} at ${step}, ${kept} finished steps kept, 0 repeated` });
+      });
+      return { job, result };
+    } finally { currentStep = null; }
   }
-  return { queue, log, startNext, runNext };
+  return { queue, log, startNext, runNext, get currentStep() { return currentStep; } };
 }

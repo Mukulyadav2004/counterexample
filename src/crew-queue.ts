@@ -8,7 +8,7 @@ export type JobKind = typeof order[number];
 export type Job = { id: string; kind: JobKind; attempt?: number; payload?: JsonObject;
   findingId?: string; counterexample?: JsonValue };
 
-type Finish = { action: "finish"; id: string; retry?: Job; needsHuman?: string; findings?: string[] };
+type Finish = { action: "finish"; id: string; failed?: true; retry?: Job; needsHuman?: string; findings?: string[] };
 type Entry = { action: "add"; jobs: Job[] } | { action: "start"; id: string } | Finish;
 
 export function readJson<T>(path: string): T | undefined {
@@ -46,12 +46,14 @@ export function openQueue(dir: string) {
   const findings = new Set<string>();
   const needsHuman = new Set<string>();
   let done = 0;
+  let hasSweep = false;
   let active: Job | undefined;
 
   function insert(job: Job) {
     if (!validJob(job) || seen.has(job.id)) throw new Error("Invalid or duplicate queued job");
     seen.add(job.id);
     pending.set(job.id, job);
+    hasSweep ||= job.kind === "sweep";
   }
 
   function apply(entry: Entry) {
@@ -86,5 +88,6 @@ export function openQueue(dir: string) {
     return job;
   }
   return { add, startNext, finish: (entry: Omit<Finish, "action">) => append({ ...entry, action: "finish" }),
-    get active() { return active; }, get pending() { return pending.size; }, get done() { return done; }, findings, needsHuman };
+    get active() { return active; }, get pending() { return pending.size; }, get done() { return done; },
+    get hasSweep() { return hasSweep; }, findings, needsHuman };
 }

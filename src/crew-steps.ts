@@ -135,6 +135,8 @@ export function createCrewSteps(config: TargetConfig): StepTable {
   const adapters = adaptersPath(config.name);
   const confirm = (suspects: Suspect[], { dir, deadline }: StepContext) => verify(suspects, dir, {
     repoDir, config, adapters, timeoutMs: workerTimeoutMs, deadline: performance.now() + (deadline - Date.now()),
+    // Confirm first; optional shrinking should not consume the remaining night on a single witness.
+    shrinkBudgetMs: Math.min(workerTimeoutMs, Math.max(0, (deadline - Date.now()) / 5)),
   });
   async function checkpoint(suspects: Suspect[], reasons: Reasons, context: StepContext): Promise<StepResult> {
     // If any witness is sensitive, verify the whole batch before checkpointing, so related witnesses stay together.
