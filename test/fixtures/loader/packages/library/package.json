@@ -1,0 +1,1 @@
+{"name":"@fixture/library","exports":{"./echo":{"import":"./dist/wire.js"}},"type":"module"}

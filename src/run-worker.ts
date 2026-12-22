@@ -1,0 +1,111 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { expandFolders, type TargetConfig } from "./config.ts";
+
+const ROOT = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
+
+type Unknown = { status: "UNKNOWN"; reason: string };
+export type EncodedValue = null | boolean | number | string | EncodedValue[]
+  | { type: "undefined" }
+  | { type: "bigint" | "number"; value: string }
+  | { type: "error"; name: string; message: string; code?: string }
+  | { type: "object"; entries: [string, EncodedValue][] }
+  | { type: "map"; entries: [EncodedValue, EncodedValue][] }
+  | { type: "set"; values: EncodedValue[] };
+
+export type WorkerJob = { file: string; fn: string; input?: unknown };
+// PROCEED means an outcome was observed, whether the target returned or threw.
+export type WorkerResult = Unknown
+  | { status: "PROCEED"; value: EncodedValue }
+  | { status: "PROCEED"; error: EncodedValue };
+
+const unknown = (reason: string): Unknown => ({ status: "UNKNOWN", reason });
+
+function parseReply(line: string): WorkerResult | undefined {
+  try {
+    const reply = JSON.parse(line);
+    if (reply?.status === "UNKNOWN" && typeof reply.reason === "string") return reply;
+    if (reply?.status === "PROCEED" && Object.hasOwn(reply, "value") !== Object.hasOwn(reply, "error")) return reply;
+  } catch {
+    // An invalid response makes this child unusable.
+  }
+}
+
+function spawnWorker(repoDir: string, config: Pick<TargetConfig, "workspaces">) {
+  const repo = realpathSync(repoDir);
+  const child = spawn(process.execPath, [
+    "--permission", `--allow-fs-read=${repo}`, `--allow-fs-read=${ROOT}`,
+    "--no-warnings", "--experimental-transform-types", "--stack-size=900",
+    "--import", "./src/hook.mjs", "./src/worker.mjs", repo,
+  ], {
+    cwd: ROOT,
+    env: { PATH: process.env.PATH, HOME: join(ROOT, "fake-home"), CX_WORKSPACES: JSON.stringify(expandFolders(repo, config.workspaces)) },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  child.stderr.resume();
+  return child;
+}
+
+type Session = { child: ChildProcessWithoutNullStreams; finish?: (reply: WorkerResult) => void };
+
+export function startWorker(repoDir: string, config: Pick<TargetConfig, "workspaces">) {
+  let session: Session | undefined;
+  let closed = false;
+  let queue = Promise.resolve();
+
+  function drop(active: Session, reason: string) {
+    if (session === active) session = undefined;
+    active.child.kill("SIGKILL");
+    active.finish?.(unknown(reason));
+  }
+
+  function open(): Session {
+    const child = spawnWorker(repoDir, config);
+    const active: Session = { child };
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    lines.on("line", (line) => {
+      const reply = parseReply(line);
+      if (!reply || !active.finish) drop(active, "invalid worker response");
+      else active.finish(reply);
+    });
+    child.once("error", () => drop(active, "worker failed to start"));
+    child.stdin.on("error", () => drop(active, "worker input closed"));
+    child.stdout.on("error", () => drop(active, "worker output failed"));
+    lines.once("close", () => drop(active, "worker output closed"));
+    return active;
+  }
+
+  function send(job: WorkerJob, timeoutMs: number): Promise<WorkerResult> | WorkerResult {
+    if (closed) return unknown("worker is closed");
+    let line: string, active: Session;
+    try { line = `${JSON.stringify(job)}\n`; }
+    catch { return unknown("could not encode job"); }
+    try { active = session ??= open(); }
+    catch { return unknown("worker failed to start"); }
+    return new Promise((done) => {
+      const timer = setTimeout(() => drop(active, "timeout"), timeoutMs);
+      active.finish = (reply) => {
+        clearTimeout(timer);
+        active.finish = undefined;
+        done(reply);
+      };
+      active.child.stdin.write(line);
+    });
+  }
+
+  return {
+    // Keep one request in flight so lines cannot be assigned to the wrong job.
+    run(job: WorkerJob, { timeoutMs }: { timeoutMs: number }): Promise<WorkerResult> {
+      const result = queue.then(() => send(job, timeoutMs));
+      queue = result.then(() => {}, () => {});
+      return result;
+    },
+    close(): void {
+      closed = true;
+      if (session) drop(session, "worker is closed");
+    },
+  };
+}

@@ -1,6 +1,8 @@
-import { readdirSync, existsSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { join, dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { env, loadTarget } from "./config.ts";
+import { listTargets } from "./manifest.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -19,14 +21,14 @@ function printCommands(): void {
   console.log(COMMANDS.join("\n"));
 }
 
-function listTargets(): void {
-  const dir = join(ROOT, "targets");
-  const names = readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isDirectory())
-    .map((e) => e.name)
-    .filter((name) => existsSync(join(dir, name, "counterexample.config.json")))
-    .sort();
-  for (const name of names) console.log(name);
+function printTargets(): void {
+  const config = loadTarget(env("TARGET"));
+  const bundledRepo = join(ROOT, "targets", config.name, "repo");
+  const repoDir = resolve(existsSync(bundledRepo) ? bundledRepo : env("BASE_REPO"));
+  if (!statSync(repoDir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`Not a repository directory: ${repoDir}`);
+  for (const { file, fn, limits } of listTargets(repoDir, config)) {
+    console.log(`${fn} ${relative(repoDir, file)} limits=${limits.join(",")}`);
+  }
 }
 
 function notBuiltYet(): void {
@@ -43,7 +45,7 @@ function main(): void {
 
   switch (cmd) {
     case "targets":
-      listTargets();
+      printTargets();
       return;
 
     case "selftest":

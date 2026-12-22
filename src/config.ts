@@ -1,5 +1,5 @@
-import { readFileSync, existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export type TargetExpected = { sweep: string[]; chunks: string[] };
@@ -124,6 +124,18 @@ export function loadTarget(name: string, targetsDir = join(ROOT, "targets")): Ta
     expected,
     commands,
   };
+}
+
+/** Expand directory patterns; only a whole `*` segment is special. */
+export function expandFolders(repoDir: string, patterns: readonly string[]): string[] {
+  const isDir = (path: string) => statSync(path, { throwIfNoEntry: false })?.isDirectory();
+  const root = resolve(repoDir);
+  if (!isDir(root)) return [];
+  const folders = patterns.flatMap((pattern) => pattern.split("/").reduce((dirs, part) =>
+    dirs.flatMap((dir) => part === "*"
+      ? readdirSync(dir).sort().map((name) => join(dir, name)).filter(isDir)
+      : [join(dir, part)].filter(isDir)), [root]));
+  return [...new Set(folders)];
 }
 
 export function env(name: string): string {
