@@ -68,7 +68,9 @@ function scan(file: string, repo: string, resolveImport: (specifier: string, fil
   return { names, imports };
 }
 
-function sourceIndex(repo: string, config: TargetConfig) {
+const indexes = new Map<string, Map<string, Source>>();
+
+function buildIndex(repo: string, config: TargetConfig) {
   const options: ts.CompilerOptions = { moduleResolution: ts.ModuleResolutionKind.Bundler, allowJs: true, paths: workspacePaths(repo, config) };
   const cache = ts.createModuleResolutionCache(repo, (file) => file, options);
   const resolveImport = (specifier: string, file: string) =>
@@ -114,7 +116,13 @@ export function indexCallers(repo: string, config: Pick<TargetConfig, "sources">
 
 export function groupFindings(repo: string, config: TargetConfig, suspects: Suspect[]): Group[] {
   if (!suspects.length) return [];
-  const sources = sourceIndex(repo, config);
+  repo = resolve(repo);
+  const key = JSON.stringify([repo, config.sources, config.workspaces]);
+  let sources = indexes.get(key);
+  if (!sources) {
+    sources = buildIndex(repo, config);
+    indexes.set(key, sources);
+  }
   const unique = new Map<string, Suspect>();
   for (const suspect of suspects) {
     const file = relative(repo, resolve(repo, suspect.file));
