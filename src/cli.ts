@@ -1,11 +1,7 @@
-import { existsSync, statSync } from "node:fs";
-import { join, dirname, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { env, loadTarget } from "./config.ts";
+import { relative } from "node:path";
+import { env, loadTarget, targetRepoDir } from "./config.ts";
 import { listTargets } from "./manifest.ts";
 import { verifyLog } from "./log.ts";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const COMMANDS = [
   "targets",
@@ -25,9 +21,7 @@ function printCommands(): void {
 
 function printTargets(): void {
   const config = loadTarget(env("TARGET"));
-  const bundledRepo = join(ROOT, "targets", config.name, "repo");
-  const repoDir = resolve(existsSync(bundledRepo) ? bundledRepo : env("BASE_REPO"));
-  if (!statSync(repoDir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`Not a repository directory: ${repoDir}`);
+  const repoDir = targetRepoDir(config.name);
   for (const { file, fn, limits } of listTargets(repoDir, config)) {
     console.log(`${fn} ${relative(repoDir, file)} limits=${limits.join(",")}`);
   }

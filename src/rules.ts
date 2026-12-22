@@ -108,12 +108,26 @@ export class Checks {
 
 export type RuleRun = { findings: Finding[]; checked: number };
 
-export async function frontText(fn: (text: string) => unknown, limits: number[], watch: Watch): Promise<RuleRun> {
+export type TextProbe = { piece: string; tail: string; marker: number };
+
+export function isTextProbes(probes: unknown): probes is TextProbe[] {
+  return Array.isArray(probes) && probes.every((probe) => probe && typeof probe.piece === "string" &&
+    typeof probe.tail === "string" && Number.isSafeInteger(probe.marker) && probe.marker >= 0);
+}
+
+function* textProbes(): Generator<[string, string, RegExp]> {
+  for (const [tail, data] of payloads) for (const piece of noise) yield [piece, tail, data];
+}
+
+export async function frontText(fn: (text: string) => unknown, limits: number[], watch: Watch,
+  probes?: TextProbe[]): Promise<RuleRun> {
   const checks = new Checks(watch);
   const counts = [...new Set([...ladder, ...limits.flatMap((n) => [n - 1, n, n + 1])])]
     .filter((n) => Number.isSafeInteger(n) && n >= 0).sort((a, b) => a - b);
   let checked = 0;
-  for (const [tail, data] of payloads) for (const piece of noise) {
+  const cases = probes?.map(({ piece, tail, marker }): [string, string, RegExp] =>
+    [piece, tail, new RegExp(`\\b${marker}\\b`)]) ?? textProbes();
+  for (const [piece, tail, data] of cases) {
     const at = (count: number) => textCall(checks, fn, { piece, count, tail });
     const [one, three, seven] = [await at(1), await at(3), await at(7)];
     if (!("value" in one && "value" in three && "value" in seven)) continue;

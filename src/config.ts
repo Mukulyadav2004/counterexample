@@ -138,6 +138,13 @@ export function expandFolders(repoDir: string, patterns: readonly string[]): str
   return [...new Set(folders)];
 }
 
+export function targetRepoDir(name: string): string {
+  const bundledRepo = join(ROOT, "targets", name, "repo");
+  const repoDir = resolve(existsSync(bundledRepo) ? bundledRepo : env("BASE_REPO"));
+  if (!statSync(repoDir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`Not a repository directory: ${repoDir}`);
+  return repoDir;
+}
+
 export function env(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`Missing required environment variable: ${name}`);

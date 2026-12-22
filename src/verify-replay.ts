@@ -4,7 +4,8 @@ import { TIMING_WANT, type RuleInput, type StreamPayload } from "./rules.ts";
 import type { TargetConfig } from "./config.ts";
 
 export type Verdict = "PROCEED" | "HALT" | "UNKNOWN";
-export type ReplayOptions = { repoDir: string; config: TargetConfig; adapters: string; timeoutMs: number; shrinkBudgetMs?: number };
+export type ReplayOptions = { repoDir: string; config: TargetConfig; adapters: string; timeoutMs: number;
+  shrinkBudgetMs?: number; deadline?: number }; // deadline uses performance.now()
 export const confirmationRuns = 3;
 type Worker = ReturnType<typeof startWorker>;
 type Replay = (input: RuleInput) => Promise<WorkerResult>;
@@ -126,9 +127,10 @@ async function smallestPayload(suspect: Suspect, replay: Replay, stream: StreamP
 type ReplayVerdict = { verdict: "PROCEED"; suspect: Suspect } | { verdict: "HALT" | "UNKNOWN" };
 
 export async function verifyReplay(options: ReplayOptions, suspect: Suspect): Promise<ReplayVerdict> {
-  const initial = await confirm(options, suspect);
+  const jobDeadline = options.deadline ?? Infinity;
+  const initial = await confirm(options, suspect, jobDeadline);
   if (initial.verdict !== "PROCEED") return { verdict: initial.verdict };
-  const deadline = performance.now() + (options.shrinkBudgetMs ?? options.timeoutMs);
+  const deadline = Math.min(jobDeadline, performance.now() + (options.shrinkBudgetMs ?? options.timeoutMs));
   const worker = startWorker(options.repoDir, options.config);
   const replay = replayWith(worker, suspect, options, deadline);
   let best = suspect;

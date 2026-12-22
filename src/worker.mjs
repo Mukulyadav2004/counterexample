@@ -4,7 +4,7 @@ import net from "node:net";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
-import { adapterList, chunks, chunksReply, crash, frontText, isLimits, isTextInput, ruleReply } from "./rules.ts";
+import { adapterList, chunks, chunksReply, crash, frontText, isLimits, isTextInput, isTextProbes, ruleReply } from "./rules.ts";
 import { replayRule } from "./rule-replay.ts";
 
 const refuseNetwork = () => { throw new Error("network is off in the worker"); };
@@ -57,7 +57,9 @@ async function runRule(job, module) {
   }
   const fn = module[job.fn];
   if (typeof fn !== "function") return unknown("export is not a function");
-  if (job.rule === "front-text" && isLimits(job.limits)) return ruleReply(await frontText(fn, job.limits, watch), job, encode);
+  if (job.rule === "front-text" && isLimits(job.limits) && (job.probes === undefined || isTextProbes(job.probes))) {
+    return ruleReply(await frontText(fn, job.limits, watch, job.probes), job, encode);
+  }
   if (job.rule === "crash" && isTextInput(job.input)) return ruleReply(await crash(fn, job.input, watch), job, encode);
   return unknown("invalid rule job");
 }

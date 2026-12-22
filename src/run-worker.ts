@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { expandFolders, type TargetConfig } from "./config.ts";
-import { CALL_LIMIT_MS, isRuleInput, isSuspect, timeoutFinding, type Rule, type RuleInput, type TextInput } from "./rules.ts";
+import { CALL_LIMIT_MS, isRuleInput, isSuspect, timeoutFinding, type Rule, type RuleInput, type TextInput, type TextProbe } from "./rules.ts";
 
 const ROOT = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
 
@@ -20,7 +20,7 @@ export type EncodedValue = null | boolean | number | string | EncodedValue[]
 type Location = { file: string; fn: string };
 export type WorkerJob = Location & (
   | { rule?: undefined; input?: unknown }
-  | { rule: "front-text"; limits: number[] }
+  | { rule: "front-text"; limits: number[]; probes?: TextProbe[] }
   | { rule: "chunks"; adapters: string }
   | { rule: "crash"; input: TextInput }
   | { rule: "replay"; input: RuleInput; adapters?: string }
