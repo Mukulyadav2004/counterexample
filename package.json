@@ -23,6 +23,7 @@
     "doctor": "node src/cli.ts doctor",
     "night": "node src/cli.ts night",
     "resume": "node src/cli.ts resume",
-    "report": "node src/cli.ts report"
+    "report": "node src/cli.ts report",
+    "line-endings": "node src/cli.ts line-endings"
   }
 }

@@ -11,6 +11,7 @@ const COMMANDS = [
   "resume",
   "report",
   "verify-log",
+  "line-endings",
 ] as const;
 
 type Command = (typeof COMMANDS)[number];
@@ -71,6 +72,13 @@ async function main(): Promise<void> {
       const [dir, extra] = process.argv.slice(3);
       if (!dir || extra) { console.error("Usage: report <run-folder>"); process.exitCode = 2; return; }
       await (await import("./report.ts")).writeReport(dir);
+      return;
+    }
+
+    case "line-endings": {
+      const [dir, extra] = process.argv.slice(3);
+      if (!dir || extra) { console.error("Usage: line-endings <folder>"); process.exitCode = 2; return; }
+      await (await import("./line-endings.ts")).lineEndingsCommand(dir);
       return;
     }
 
