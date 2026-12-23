@@ -1,3 +1,97 @@
 # Counterexample
 
-Built during the WeMakeDevs Night Shift hackathon, December 2026. Work in progress.
+A crew of agents that spends the night on a TypeScript project. It finds inputs on which a function gives a wrong answer, has a coding agent fix the function, and merges the fix only when it is proven right and SonarQube is green.
+
+**A model never decides whether something is a bug, or whether a fix is correct.** Both are decided by running code.
+
+Built for the [WeMakeDevs Night Shift hackathon](https://www.wemakedevs.org/hackathons/nightshift) with [Tirion](https://www.tirioncode.com/), [Omega](https://github.com/future-agi/omega) and [SonarQube Cloud](https://sonarcloud.io/project/overview?id=Mukulyadav2004_counterexample).
+
+## What it did
+
+The crew ran on Omega itself, 3,026 functions, in a [fork](https://github.com/Mukulyadav2004/omega). In the first ten minutes of the run of 23 December it found, fixed, proved and merged two real bugs without anyone touching it:
+
+| Bug | Smallest input that shows it | Fix | Proof |
+| --- | --- | --- | --- |
+| `extractJsonFromReply` misses the JSON in a model's reply | 64 brackets before it, for example citations like `[1]` | [PR 2](https://github.com/Mukulyadav2004/omega/pull/2) | 20,743 inputs, old against new |
+| `SseDecoder` changes or loses an event | a chunk that ends between `\r` and `\n` | [PR 1](https://github.com/Mukulyadav2004/omega/pull/1) | 1,976,583 comparisons |
+
+Both were still in Omega's `main` on 23 December. A third finding, `extractStructuredOutput`, had the same cause and was closed by PR 2; the crew noticed that by itself.
+
+The run was still going when I wrote this. Its log goes into `runs/` when it ends.
+
+## How it works
+
+```mermaid
+flowchart LR
+  Scout --> Hunter --> Verifier --> Fixer --> Prover --> Gate --> Merge
+  Prover -- counterexample --> Fixer
+  Gate -- Sonar issues --> Fixer
+```
+
+| Role | What it does | Who decides |
+| --- | --- | --- |
+| Scout | orders the functions: recently changed, with a numeric limit, many callers. A small local model may pick among the top ten | code, with a fallback |
+| Hunter | runs each function on inputs where the right answer is known by a rule | code |
+| Verifier | repeats a suspect in 3 fresh processes, shrinks it to the smallest input, writes a failing test | code |
+| Fixer | Tirion, in a separate checkout, may change one file | a model writes, nothing is trusted |
+| Prover | compares the old and the new function | code |
+| Gate | opens a pull request, scans it, reads SonarQube's quality gate | SonarQube |
+
+**The rules.** They need no expected values, so they work on code nobody wrote tests for.
+
+- *Text in front.* If `f` gives the same answer with 1, 3 and 7 pieces of noise before the payload, it must give that answer with 64 or 1,025 pieces too.
+- *Chunks.* A stream parser must return the same events however the stream is cut.
+- *Crash.* Ordinary text must not end in an engine error or a call that hangs.
+
+**The proof.** Where the old function was right, the new one must agree with it. Where the old one was wrong, the new one must be right. This is checked on the rule's own ladder, on 20,000 random inputs with a logged seed, and on the edges. A fix that only raises a limit from 64 to 1,000 is rejected with a counterexample, and the Fixer gets that counterexample for its next attempt.
+
+`UNKNOWN` is a verdict of its own. A check that could not run is never counted as "no bug" or "proven".
+
+## Pull the plug
+
+Every job is an Omega workflow. After each step the checkpoint is written to disk and synced. Each step writes its result once, so a step that finished is never done again, also when the process dies between the work and the checkpoint. The log is a chain of hashes: a line that was changed later is found by `verify-log`.
+
+The tests kill the crew with `SIGKILL` during every single step and check that each effect happened exactly once ([`test/crew-workflow.test.ts`](test/crew-workflow.test.ts), [`test/night.test.ts`](test/night.test.ts)).
+
+## Try it
+
+Node 22.18 or later, not 23 or higher. No keys are needed for the sample, a small project with two bugs in it.
+
+```bash
+npm ci
+npm run selftest -- --sample-only          # finds both bugs, reports nothing on the clean functions
+TARGET=sample HOURS=0.02 npm run night     # a night of 72 seconds. Kill it, start it again: it goes on
+npm test
+```
+
+A full night needs a built checkout of the target, a second one for the fixes, a fork you can push to, SonarQube Cloud, and Tirion signed in to a model provider:
+
+```bash
+export TARGET=omega BASE_REPO=~/ce/omega FIX_REPO=~/ce/omega-fix
+export FIXER_TIRION_HOME=~/.tirion SONAR_TOKEN=... SONAR_ORG=... HOURS=6.3
+npm run doctor     # says what is missing and how to fix it
+npm run night
+```
+
+**Another project** needs one folder in [`targets/`](targets/): its commands, its fork and, for stream parsers, a few lines per parser. Nothing in `src/` knows a project. That does not mean it finds something everywhere: I tried the prototype on `vercel/ai`, where 51 of 83 functions ran, the first rule applied to only 2 of them, and it found nothing.
+
+## Safety
+
+- It pushes only to the fork. It refuses to start a pull request when the fork is the upstream repo or when pushing to upstream is not disabled.
+- Functions run in a separate process with Node's permission model (it can read the two repos and write nothing), with `fetch` and sockets switched off and with an empty home folder.
+- The coding agent gets no GitHub or SonarQube credentials.
+- A finding in code that handles secrets goes to a private folder. The log shows only a count.
+- It never writes to the upstream project. I read each finding and file it by hand.
+
+## Limits
+
+- It tests exported functions that take one string, and parsers with an adapter. That is a small part of a project.
+- The proof is testing, not mathematics. It covers many inputs, not all.
+- Pull requests on the Omega fork are scanned without coverage, because Omega has no coverage provider installed.
+- The first rule needs a function whose answer comes from the payload. Most functions are not like that and are only checked for crashes.
+
+## How it was built
+
+Tirion was the main tool: it wrote the crew in 15 steps with ChatGPT's `gpt-6.2-sol` (the first step with `gpt-5.4-nano`). Every prompt is in [`docs/build/prompts/`](docs/build/prompts/), and each commit says who built it.
+
+Other AI tools: **Claude** planned the project, wrote the prototype in [`docs/prototype/`](docs/prototype/) and the prompts, reviewed the code, finished step 9 (`src/prove.ts`) when the provider's safety filter stopped Tirion on a false alarm, and made the corrections in the commits marked "with Claude".
