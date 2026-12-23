@@ -1,0 +1,326 @@
+{
+  "functions": 3026,
+  "checked": 446,
+  "unknown": 388,
+  "privateCount": 1,
+  "findings": [
+    {
+      "file": "packages/cli/src/chat/decision-surface-projection.ts",
+      "function": "hasHiddenDecisionText",
+      "input": "a\n\tb",
+      "want": false,
+      "got": true
+    },
+    {
+      "file": "packages/cli/src/chat/kill-tree.ts",
+      "function": "parsePsProcessTable",
+      "input": "  100   100     1 node omega chat\n  201   201   100 bash -lc pnpm test --filter core\ngarbage line without numbers\n   \n",
+      "want": [
+        {
+          "type": "object",
+          "entries": [
+            [
+              "pid",
+              100
+            ],
+            [
+              "pgid",
+              100
+            ],
+            [
+              "ppid",
+              1
+            ],
+            [
+              "command",
+              "node omega chat"
+            ]
+          ]
+        },
+        {
+          "type": "object",
+          "entries": [
+            [
+              "pid",
+              201
+            ],
+            [
+              "pgid",
+              201
+            ],
+            [
+              "ppid",
+              100
+            ],
+            [
+              "command",
+              "bash -lc pnpm test --filter core"
+            ]
+          ]
+        }
+      ],
+      "got": []
+    },
+    {
+      "file": "packages/cli/src/chat/orchestration-script-remote-approval.ts",
+      "function": "scriptApprovalSubject",
+      "input": "// plan\nrun();",
+      "want": {
+        "type": "object",
+        "entries": [
+          [
+            "label",
+            "Orchestration script · 14 bytes · 2 lines"
+          ],
+          [
+            "bytes",
+            14
+          ],
+          [
+            "lines",
+            2
+          ],
+          [
+            "text",
+            "// plan\nrun();"
+          ]
+        ]
+      },
+      "got": {
+        "type": "object",
+        "entries": [
+          [
+            "label",
+            "Orchestration script · 15 bytes · 2 lines"
+          ],
+          [
+            "bytes",
+            15
+          ],
+          [
+            "lines",
+            2
+          ],
+          [
+            "textWithheld",
+            "unmaskable"
+          ]
+        ]
+      }
+    },
+    {
+      "file": "packages/cli/src/chat/tui/stream-format.ts",
+      "function": "splitStreamForRender",
+      "input": "intro\n```ts\nconst x = 1",
+      "want": {
+        "type": "object",
+        "entries": [
+          [
+            "stable",
+            "intro"
+          ],
+          [
+            "pending",
+            "```ts\nconst x = 1"
+          ]
+        ]
+      },
+      "got": {
+        "type": "object",
+        "entries": [
+          [
+            "stable",
+            "intro\r\n```ts\r\nconst x = 1"
+          ],
+          [
+            "pending",
+            ""
+          ]
+        ]
+      }
+    },
+    {
+      "file": "packages/cli/src/cli-subcommand-help.ts",
+      "function": "usagePaths",
+      "input": "Commands:\n  omega workflow list [--json]\n  omega workflow approve <id> --by <who>\n    approves a pending workflow\n  omega memory snapshot create --out <dir>\n  omega doctor [--fix]",
+      "want": {
+        "type": "set",
+        "values": [
+          "workflow",
+          "workflow list",
+          "workflow approve",
+          "memory",
+          "memory snapshot",
+          "memory snapshot create",
+          "doctor"
+        ]
+      },
+      "got": {
+        "type": "set",
+        "values": [
+          "doctor"
+        ]
+      }
+    },
+    {
+      "file": "packages/cli/src/dev/dev-key.ts",
+      "function": "omegaGitignoreHidesStudioFiles",
+      "input": "# Written by Omega. Everything in .omega/ is private runtime state (chat transcripts, memory,\n# permissions, history, caches) and is ignored by default, so `git add -A` never commits it.\n# Shareable project files are re-included below. Omega never rewrites this file: edit it freely,\n# e.g. add `!/chat.config.json` to share the project chat config with your team.\n/*\n!/team-policy.md\n!/skills/\n!/agents/\n!/slash-commands/\n!/first-run.json\n!/first-run-evidence.json\n!/framework/\n",
+      "want": true,
+      "got": false
+    },
+    {
+      "file": "packages/cli/src/environment-variable-name.ts",
+      "function": "outputSpellingsOf",
+      "input": "commit [redacted] run [redacted]\nagain [redacted]\n",
+      "want": [
+        "commit [redacted] run [redacted]\nagain [redacted]\n",
+        "commit [redacted] run [redacted]\\nagain [redacted]\\n",
+        "commit [redacted] run [redacted]\\\\nagain [redacted]\\\\n",
+        "commit [redacted] run [redacted]\\\\\\\\nagain [redacted]\\\\\\\\n",
+        "commit%20%5Bredacted%5D%20run%20%5Bredacted%5D%0Aagain%20%5Bredacted%5D%0A",
+        "commit%20%5bredacted%5d%20run%20%5bredacted%5d%0aagain%20%5bredacted%5d%0a",
+        "commit+%5Bredacted%5D+run+%5Bredacted%5D%0Aagain+%5Bredacted%5D%0A",
+        "commit+%5bredacted%5d+run+%5bredacted%5d%0aagain+%5bredacted%5d%0a",
+        "commit [redacted] run [redacted]\nagain [redacted]",
+        "commit [redacted] run [redacted]\\nagain [redacted]",
+        "commit [redacted] run [redacted]\\\\nagain [redacted]",
+        "commit [redacted] run [redacted]\\\\\\\\nagain [redacted]",
+        "commit%20%5Bredacted%5D%20run%20%5Bredacted%5D%0Aagain%20%5Bredacted%5D",
+        "commit%20%5bredacted%5d%20run%20%5bredacted%5d%0aagain%20%5bredacted%5d",
+        "commit+%5Bredacted%5D+run+%5Bredacted%5D%0Aagain+%5Bredacted%5D",
+        "commit+%5bredacted%5d+run+%5bredacted%5d%0aagain+%5bredacted%5d",
+        "commit [redacted] run [redacted] again [redacted] ",
+        "commit%20%5Bredacted%5D%20run%20%5Bredacted%5D%20again%20%5Bredacted%5D%20",
+        "commit%20%5bredacted%5d%20run%20%5bredacted%5d%20again%20%5bredacted%5d%20",
+        "commit+%5Bredacted%5D+run+%5Bredacted%5D+again+%5Bredacted%5D+",
+        "commit+%5bredacted%5d+run+%5bredacted%5d+again+%5bredacted%5d+",
+        "commit [redacted] run [redacted] again [redacted]",
+        "commit%20%5Bredacted%5D%20run%20%5Bredacted%5D%20again%20%5Bredacted%5D",
+        "commit%20%5bredacted%5d%20run%20%5bredacted%5d%20again%20%5bredacted%5d",
+        "commit+%5Bredacted%5D+run+%5Bredacted%5D+again+%5Bredacted%5D",
+        "commit+%5bredacted%5d+run+%5bredacted%5d+again+%5bredacted%5d"
+      ],
+      "got": [
+        "commit [redacted] run [redacted]\r\nagain [redacted]\r\n",
+        "commit [redacted] run [redacted]\\r\\nagain [redacted]\\r\\n",
+        "commit [redacted] run [redacted]\\\\r\\\\nagain [redacted]\\\\r\\\\n",
+        "commit [redacted] run [redacted]\\\\\\\\r\\\\\\\\nagain [redacted]\\\\\\\\r\\\\\\\\n",
+        "commit%20%5Bredacted%5D%20run%20%5Bredacted%5D%0D%0Aagain%20%5Bredacted%5D%0D%0A",
+        "commit%20%5bredacted%5d%20run%20%5bredacted%5d%0d%0aagain%20%5bredacted%5d%0d%0a",
+        "commit+%5Bredacted%5D+run+%5Bredacted%5D%0D%0Aagain+%5Bredacted%5D%0D%0A",
+        "commit+%5bredacted%5d+run+%5bredacted%5d%0d%0aagain+%5bredacted%5d%0d%0a",
+        "commit [redacted] run [redacted]\r\nagain [redacted]",
+        "commit [redacted] run [redacted]\\r\\nagain [redacted]",
+        "commit [redacted] run [redacted]\\\\r\\\\nagain [redacted]",
+        "commit [redacted] run [redacted]\\\\\\\\r\\\\\\\\nagain [redacted]",
+        "commit%20%5Bredacted%5D%20run%20%5Bredacted%5D%0D%0Aagain%20%5Bredacted%5D",
+        "commit%20%5bredacted%5d%20run%20%5bredacted%5d%0d%0aagain%20%5bredacted%5d",
+        "commit+%5Bredacted%5D+run+%5Bredacted%5D%0D%0Aagain+%5Bredacted%5D",
+        "commit+%5bredacted%5d+run+%5bredacted%5d%0d%0aagain+%5bredacted%5d",
+        "commit [redacted] run [redacted]  again [redacted]  ",
+        "commit%20%5Bredacted%5D%20run%20%5Bredacted%5D%20%20again%20%5Bredacted%5D%20%20",
+        "commit%20%5bredacted%5d%20run%20%5bredacted%5d%20%20again%20%5bredacted%5d%20%20",
+        "commit+%5Bredacted%5D+run+%5Bredacted%5D++again+%5Bredacted%5D++",
+        "commit+%5bredacted%5d+run+%5bredacted%5d++again+%5bredacted%5d++",
+        "commit [redacted] run [redacted]  again [redacted]",
+        "commit%20%5Bredacted%5D%20run%20%5Bredacted%5D%20%20again%20%5Bredacted%5D",
+        "commit%20%5bredacted%5d%20run%20%5bredacted%5d%20%20again%20%5bredacted%5d",
+        "commit+%5Bredacted%5D+run+%5Bredacted%5D++again+%5Bredacted%5D",
+        "commit+%5bredacted%5d+run+%5bredacted%5d++again+%5bredacted%5d",
+        "commit [redacted] run [redacted] again [redacted] ",
+        "commit%20%5Bredacted%5D%20run%20%5Bredacted%5D%20again%20%5Bredacted%5D%20",
+        "commit%20%5bredacted%5d%20run%20%5bredacted%5d%20again%20%5bredacted%5d%20",
+        "commit+%5Bredacted%5D+run+%5Bredacted%5D+again+%5Bredacted%5D+",
+        "commit+%5bredacted%5d+run+%5bredacted%5d+again+%5bredacted%5d+",
+        "commit [redacted] run [redacted] again [redacted]",
+        "commit%20%5Bredacted%5D%20run%20%5Bredacted%5D%20again%20%5Bredacted%5D",
+        "commit%20%5bredacted%5d%20run%20%5bredacted%5d%20again%20%5bredacted%5d",
+        "commit+%5Bredacted%5D+run+%5Bredacted%5D+again+%5Bredacted%5D",
+        "commit+%5bredacted%5d+run+%5bredacted%5d+again+%5bredacted%5d",
+        "commit [redacted] run [redacted]\nagain [redacted]\n",
+        "commit [redacted] run [redacted]\\nagain [redacted]\\n",
+        "commit [redacted] run [redacted]\\\\nagain [redacted]\\\\n",
+        "commit [redacted] run [redacted]\\\\\\\\nagain [redacted]\\\\\\\\n",
+        "commit%20%5Bredacted%5D%20run%20%5Bredacted%5D%0Aagain%20%5Bredacted%5D%0A",
+        "commit%20%5bredacted%5d%20run%20%5bredacted%5d%0aagain%20%5bredacted%5d%0a",
+        "commit+%5Bredacted%5D+run+%5Bredacted%5D%0Aagain+%5Bredacted%5D%0A",
+        "commit+%5bredacted%5d+run+%5bredacted%5d%0aagain+%5bredacted%5d%0a",
+        "commit [redacted] run [redacted]\nagain [redacted]",
+        "commit [redacted] run [redacted]\\nagain [redacted]",
+        "commit [redacted] run [redacted]\\\\nagain [redacted]",
+        "commit [redacted] run [redacted]\\\\\\\\nagain [redacted]",
+        "commit%20%5Bredacted%5D%20run%20%5Bredacted%5D%0Aagain%20%5Bredacted%5D",
+        "commit%20%5bredacted%5d%20run%20%5bredacted%5d%0aagain%20%5bredacted%5d",
+        "commit+%5Bredacted%5D+run+%5Bredacted%5D%0Aagain+%5Bredacted%5D",
+        "commit+%5bredacted%5d+run+%5bredacted%5d%0aagain+%5bredacted%5d"
+      ]
+    },
+    {
+      "file": "packages/cli/src/society/execution-verifier.ts",
+      "function": "extractRunnableBlock",
+      "input": "text\n```bash\necho hi\n```\n",
+      "want": {
+        "type": "object",
+        "entries": [
+          [
+            "lang",
+            "bash"
+          ],
+          [
+            "code",
+            "echo hi"
+          ]
+        ]
+      },
+      "got": {
+        "type": "undefined"
+      }
+    },
+    {
+      "file": "packages/core/src/contract-verifier.ts",
+      "function": "parseContractVerificationVerdict",
+      "input": "CONTRACT_VERDICT: FAIL\nCOUNTEREXAMPLE: req 1 broke\nCOUNTEREXAMPLE: req 2 broke\nCOUNTEREXAMPLE: req 3 broke",
+      "want": {
+        "type": "object",
+        "entries": [
+          [
+            "verdict",
+            "fail"
+          ],
+          [
+            "counterexamples",
+            [
+              "req 1 broke",
+              "req 2 broke",
+              "req 3 broke"
+            ]
+          ],
+          [
+            "summary",
+            "CONTRACT_VERDICT: FAIL\nCOUNTEREXAMPLE: req 1 broke\nCOUNTEREXAMPLE: req 2 broke\nCOUNTEREXAMPLE: req 3 broke"
+          ]
+        ]
+      },
+      "got": {
+        "type": "object",
+        "entries": [
+          [
+            "verdict",
+            "fail"
+          ],
+          [
+            "counterexamples",
+            [
+              "req 3 broke"
+            ]
+          ],
+          [
+            "summary",
+            "CONTRACT_VERDICT: FAIL\r\nCOUNTEREXAMPLE: req 1 broke\r\nCOUNTEREXAMPLE: req 2 broke\r\nCOUNTEREXAMPLE: req 3 broke"
+          ]
+        ]
+      }
+    }
+  ]
+}

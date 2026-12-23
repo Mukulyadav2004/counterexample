@@ -19,6 +19,8 @@ Both were still in Omega's `main` and `develop` on 23 December. I reported the f
 
 It ran for more than six hours without me. Read the [morning report](runs/2026-12-23-official/MORNING.md) first, then the [full log](runs/2026-12-23-official/night.jsonl).
 
+**After the run** I added a fourth rule, for line endings. On Omega it compared 446 of 3,026 functions and pointed at 10 ([report](runs/2026-12-23-line-endings/LINE-ENDINGS.md)). The most serious one is `parseContractVerificationVerdict`: it reads a checker's `FAIL` as `abstain` when the reply has Windows line endings and another line after the last counterexample, so a failed check is lost. Most of the others refuse `\r` on purpose or never get such a text. That is why this rule only reports.
+
 ## How it works
 
 ```mermaid
@@ -42,6 +44,8 @@ flowchart LR
 - *Text in front.* If `f` gives the same answer with 1, 3 and 7 pieces of noise before the payload, it must give that answer with 64 or 1,025 pieces too.
 - *Chunks.* A stream parser must return the same events however the stream is cut.
 - *Crash.* Ordinary text must not end in an engine error or a call that hangs.
+
+- *Line endings.* A function that reads several lines must give the same kind of answer when they end in `\r\n`. The texts come from the project's own tests. This rule is a command of its own, `npm run line-endings -- <folder>`, outside the crew, and nothing is fixed because of it.
 
 **The proof.** Where the old function was right, the new one must agree with it. Where the old one was wrong, the new one must be right. This is checked on the rule's own ladder, on 20,000 random inputs with a logged seed, and on the edges. A fix that only raises a limit from 64 to 1,000 is rejected with a counterexample, and the Fixer gets that counterexample for its next attempt.
 
@@ -95,4 +99,4 @@ npm run night
 
 Tirion was the main tool: it wrote the crew in 15 steps with ChatGPT's `gpt-6.2-sol` (the first step with `gpt-5.4-nano`). Every prompt is in [`docs/build/prompts/`](docs/build/prompts/), and each commit says who built it.
 
-Other AI tools: **Claude** planned the project, wrote the prototype in [`docs/prototype/`](docs/prototype/) and the prompts, reviewed the code, finished step 9 (`src/prove.ts`) when the provider's safety filter stopped Tirion on a false alarm, and made the corrections in the commits marked "with Claude".
+Other AI tools: **Claude** planned the project, wrote the prototype in [`docs/prototype/`](docs/prototype/) and the prompts, reviewed the code, finished step 9 (`src/prove.ts`) when the provider's safety filter stopped Tirion on a false alarm, wrote the line endings rule (`src/line-endings.ts`, `src/test-texts.ts`), and made the corrections in the commits marked "with Claude".
