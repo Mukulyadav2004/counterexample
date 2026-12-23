@@ -1,33 +1,19 @@
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { hasCode, publishFile } from "./durable-file.ts";
+import { publishFile } from "./durable-file.ts";
 import { askLocal, type ModelOptions } from "./local-model.ts";
 import { readLog, type LogEntry } from "./log.ts";
+import { bulletList, cell, code, comparisons, duration, fields, files, notTested, number, plain, plural, type Fields } from "./report-view.ts";
 import type { Verdict } from "./verify-replay.ts";
 
-const FALLBACK = "Review the recorded outcomes and follow-up sections below.";
 const safeId = /^[a-zA-Z0-9_-]+$/;
-type Fields = Record<string, unknown>;
 type Finding = Fields & { id: string; function: string; file: string; rule: string; callers?: number };
 type Event = LogEntry & { data: Fields };
-const fields = (value: unknown): Fields => value && typeof value === "object" && !Array.isArray(value) ? value as Fields : {};
 const verdict = (value: unknown): value is Verdict => value === "PROCEED" || value === "HALT" || value === "UNKNOWN";
 
 function latest(events: Event[], match: (event: Event) => boolean) {
   for (let i = events.length - 1; i >= 0; i--) if (match(events[i])) return events[i];
 }
-const shown = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value) ?? "Not recorded";
-const escape = (text: string) => text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!))
-  .replace(/[\\`*_{}[\]()#+.!|~]/g, "\\$&").replace(/[\r\n\u2028\u2029]/g, (c) => JSON.stringify(c).slice(1, -1));
-const cell = (value: unknown) => escape(shown(value));
-const exact = (value: unknown) => escape(JSON.stringify(value) ?? "Not recorded");
-const bulletList = (lines: string[]) => lines.length ? lines.map((line) => `- ${line}`).join("\n") : "None recorded.";
-
-function files(dir: string) {
-  try { return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name).sort(); }
-  catch (error) { if (hasCode(error, "ENOENT")) return []; throw error; }
-}
-
 function readFindings(dir: string) {
   const visible: Finding[] = [];
   const privateIds = new Set<string>();
@@ -50,9 +36,11 @@ function readFindings(dir: string) {
 function facts(log: LogEntry[]) {
   let gap = 0;
   for (let i = 1; i < log.length; i++) gap = Math.max(gap, Date.parse(log[i].at) - Date.parse(log[i - 1].at));
-  const restarts = log.filter(({ role, type }) => role === "crew" && (type === "restart" || type === "resumed")).length;
-  return [`- Start: ${log[0]?.at ?? "Not recorded"}`, `- End: ${log.at(-1)?.at ?? "Not recorded"}`,
-    `- Longest gap between log lines: ${log.length > 1 ? `${gap} ms` : "Not available"}`, `- Restarts: ${restarts}`].join("\n");
+  const restarts = log.filter(({ role, type }) => role === "crew" && type === "restart").length;
+  const first = log[0]?.at, last = log.at(-1)?.at;
+  const lasted = first && last ? duration(Date.parse(last) - Date.parse(first)) : "Not recorded";
+  return bulletList([`Unattended for: ${lasted}`, `Start: ${first ?? "Not recorded"}`, `End: ${last ?? "Not recorded"}`,
+    `Log: ${plural(log.length, "entry", "entries")}, longest gap ${log.length > 1 ? duration(gap) : "not available"}`, `Restarts: ${restarts}`]);
 }
 
 function fixLink(value: unknown) {
@@ -64,44 +52,78 @@ function fixLink(value: unknown) {
   return "Link not recorded";
 }
 
+const ruleText: Record<string, string> = {
+  "front-text": "more text in front changes the answer",
+  chunks: "cutting the stream changes the events",
+  crash: "ordinary text makes it crash",
+};
+const statusText: Record<string, string> = {
+  "fix-merged": "fixed, proven, merged", "fix-rejected": "fix rejected", "needs-human": "needs you", closed: "closed by another fix",
+};
+
+function statusOf(f: Finding, events: Event[]) {
+  const about = (...types: string[]) => latest(events, ({ type, data }) => data.findingId === f.id && types.includes(type))?.type;
+  // A later fix can close a finding again. Its own merge says more.
+  const status = about("fix-merged") ?? about("fix-rejected", "needs-human", "closed") ?? f.status ?? (verdict(f.verdict) ? "no fix yet" : "UNKNOWN");
+  return typeof status === "string" && statusText[status] ? statusText[status] : cell(status);
+}
+
 function findingsTable(visible: Finding[], events: Event[]) {
-  const lines = visible.map((f) => {
-    const event = latest(events, ({ type, data }) => data.findingId === f.id &&
-      (type === "fix-merged" || type === "fix-rejected" || type === "needs-human" || type === "closed"));
-    const status = event?.type ?? f.status ?? (verdict(f.verdict) ? f.verdict : "UNKNOWN");
-    return `| ${cell(f.function)} | ${cell(f.rule)} | ${exact(f.input)} | ${exact(f.want)} | ${exact(f.got)} | ${cell(f.callers)} | ${cell(status)} |`;
-  });
-  return ["| Function | Rule | Smallest input | Want | Got | Callers | Status |", "| --- | --- | --- | --- | --- | ---: | --- |", ...lines].join("\n");
+  if (!visible.length) return "None recorded.";
+  const lines = visible.map((f) => `| ${cell(f.id)} | ${cell(f.function)} | ${ruleText[f.rule] ?? cell(f.rule)} | ${code(f.input)} | ${
+    code(plain(f.want))} | ${code(plain(f.got))} | ${cell(f.callers)} | ${statusOf(f, events)} |`);
+  return ["| | Function | What goes wrong | Smallest input | Want | Got | Callers | Status |",
+    "| --- | --- | --- | --- | --- | --- | ---: | --- |", ...lines].join("\n");
 }
 
 function summaryText(text: string | undefined) {
   const answer = text?.trim() ?? "";
-  if (answer.length > 600 || !/^[\p{L} ,;'.!?-]+$/u.test(answer)) return FALLBACK;
+  if (answer.length > 600 || !/^[\p{L} ,;'.!?-]+$/u.test(answer)) return undefined;
   const sentences = answer.split(/[.!?]/);
   if (sentences.length !== 3 || sentences[2] !== "" || sentences.slice(0, 2).some((sentence) => !/^ *\p{Lu}/u.test(sentence)) ||
-      /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|trillion|first|second|third|dozen|single|double|twice|once)\b/i.test(answer)) return FALLBACK;
+      /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|trillion|first|second|third|dozen|single|double|twice|once)\b/i.test(answer)) return undefined;
   return answer;
 }
 
 function section(title: string, body: string) { return `## ${title}\n\n${body}`; }
 
-function render(log: LogEntry[], visible: Finding[], events: Event[], summary: string) {
-  const result = latest(events, ({ type }) => type === "run-result")?.data.verdict;
-  const byType = (type: string, format: (data: Fields) => string) => bulletList(events.filter((e) => e.type === type).map(({ data }) => format(data)));
+function resultText(result: unknown) {
+  if (result === "PROCEED") return "Result: PROCEED. Nothing was found.";
+  if (result === "HALT") return "Result: HALT. There are findings, and a human must read them.";
+  return "Result: UNKNOWN. Some checks could not run, so this does not mean that there are no bugs.";
+}
+
+function yourTurn(visible: Finding[], merged: number, human: number) {
+  if (!visible.length && !human) return "Nothing to decide.";
+  const steps = [
+    merged ? `Read the ${plural(merged, "merged fix", "merged fixes")} below. They are in the fork only.` : "",
+    human ? `Look at the ${plural(human, "finding")} under "Needs a human".` : "",
+    visible.length ? "Read the issue drafts in `drafts/`. File them upstream yourself if you agree. The crew files nothing there." : "",
+  ].filter(Boolean);
+  return steps.map((step, i) => `${i + 1}. ${step}`).join("\n");
+}
+
+function render(dir: string, log: LogEntry[], visible: Finding[], events: Event[], summary: string | undefined) {
+  const of = (type: string) => events.filter((e) => e.type === type).map(({ data }) => data);
   const who = (data: Fields) => cell(data.findingId ?? data.function ?? data.file ?? "Subject not recorded");
-  const human = new Map(events.filter(({ type }) => type === "needs-human").map(({ data }) => [data.findingId, data.reason]));
+  const human = new Map(of("needs-human").map((data) => [data.findingId, data.reason]));
   for (const f of visible) if (f.status === "needs_human" && !human.has(f.id)) human.set(f.id, undefined);
-  const count = (type: string) => new Set(events.filter((e) => e.type === type).map(({ data }) => data.findingId)).size;
-  const merged = new Set(events.filter((e) => e.type === "fix-merged").map(({ data }) => data.findingId));
-  const closed = new Set(events.filter((e) => e.type === "closed" && !merged.has(e.data.findingId)).map(({ data }) => data.findingId)).size;
-  return ["# Morning report", `**Result: ${verdict(result) ? result : "UNKNOWN"}**`,
-    `Confirmed findings: ${visible.length}. Fixed, proven and merged: ${merged.size}. Closed by one of those fixes: ${closed}. Need a human: ${count("needs-human")}.`,
-    summary,
+  const merged = new Set(of("fix-merged").map((data) => data.findingId));
+  const closed = new Set(of("closed").map((data) => data.findingId).filter((id) => !merged.has(id))).size;
+  const mergedLine = (data: Fields) => {
+    const compared = comparisons(dir, data.findingId);
+    return `${who(data)}: ${fixLink(data.url)}${compared === undefined ? "" : `, old and new compared ${number(compared)} times`}`;
+  };
+  return ["# Morning report",
+    `**${plural(visible.length, "bug")} found. ${number(merged.size)} fixed, proven and merged. ${number(closed)} closed by one of those fixes. ${number(human.size)} for a human.**`,
+    ...(summary ? [summary] : []),
+    resultText(latest(events, ({ type }) => type === "run-result")?.data.verdict),
+    section("Your turn", yourTurn(visible, merged.size, human.size)),
     section("Findings", findingsTable(visible, events)),
-    section("Merged fixes", byType("fix-merged", (data) => `${who(data)}: ${fixLink(data.url)}`)),
-    section("Rejected fixes", byType("fix-rejected", (data) => `${who(data)}: counterexample ${exact(data.counterexample)}`)),
+    section("Merged fixes", bulletList(of("fix-merged").map(mergedLine))),
+    section("Rejected fixes", bulletList(of("fix-rejected").map((data) => `${who(data)}: counterexample ${code(data.counterexample)}`))),
     section("Needs a human", bulletList([...human].map(([id, reason]) => `${cell(id)}: ${cell(reason)}`))),
-    section("Not tested and why", byType("not-tested", (data) => `${who(data)}: ${cell(data.reason)}`)),
+    section("What was not tested", notTested(dir, events)),
     section("Run facts", facts(log)), ""].join("\n\n");
 }
 
@@ -126,7 +148,7 @@ function draft(f: Finding, test: string | undefined) {
   return [`# ${cell(f.function)} violates ${cell(f.rule)}`,
     section("What happens", `${cell(f.function)} in ${cell(f.file)} produces a different outcome for the recorded input.`),
     section("Smallest reproduction", f.input === undefined ? "Not recorded." : fenced(JSON.stringify(f.input, null, 2), "json")),
-    section("Expected", exact(f.want)), section("Actual", exact(f.got)), section("Suspected line", `${cell(f.file)}${line}`),
+    section("Expected", code(plain(f.want), 2000)), section("Actual", code(plain(f.got), 2000)), section("Suspected line", `${cell(f.file)}${line}`),
     section("Failing test", test === undefined ? "No failing test artifact was recorded." : fenced(test, "typescript")), ""].join("\n\n");
 }
 
@@ -142,5 +164,5 @@ export async function writeReport(dir: string, options: ModelOptions = {}) {
   const draftsDir = join(dir, "drafts");
   if (visible.length) mkdirSync(draftsDir, { recursive: true, mode: 0o700 });
   for (const f of visible) replaceFile(join(draftsDir, `${f.id}.md`), draft(f, failingTest(findingsDir, f.id)));
-  replaceFile(join(dir, "MORNING.md"), render(log, visible, events, summary));
+  replaceFile(join(dir, "MORNING.md"), render(dir, log, visible, events, summary));
 }
