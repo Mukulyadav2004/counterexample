@@ -18,16 +18,20 @@ const names = new Map();
 const job = (id) => { if (!id) return ""; if (!names.has(id)) names.set(id, `job ${names.size + 1}`); return names.get(id); };
 const logFile = () => { const d = readdirSync(runs)[0]; return d && join(runs, d, "night.jsonl"); };
 const all = () => { const f = logFile(); return f && existsSync(f) ? readFileSync(f, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : []; };
+// The text of a step also says which function it is about, so the name of the step comes from the data.
+const stepOf = (e) => (e.type === "step" ? e.data?.step : undefined);
 let shown = 0;
 function show() {
   const list = all();
   for (const e of list.slice(shown)) {
-    if (e.type === "model-fallback" || e.type === "model-skipped" || e.text === "input" || e.text === "output") continue;
-    let text = e.type === "step" ? `${job(e.data?.jobId)}: ${e.text}` : e.text;
+    if (e.type === "model-fallback" || e.type === "model-skipped" || ["input", "output"].includes(stepOf(e))) continue;
+    let text = e.text;
+    if (e.type === "step") text = `${job(e.data?.jobId)}: ${stepOf(e)}${e.data?.from && e.data.from !== e.role ? `, handed over by ${e.data.from}` : ""}`;
+    else if (e.type === "said") text = `${job(e.data?.jobId)}: ${e.text.slice(e.text.indexOf(": ") + 2)}`;
     for (const [id, name] of names) text = text.replaceAll(`job ${id}`, name).replaceAll(id, name);
     if (e.type === "run-result" && e.text === "HALT") text = "HALT: open findings, a human must look";
     const color = e.type === "finding" ? 33 : /^(resumed|restart)$/.test(e.type) ? "1;32" : 0;
-    console.log(`${new Date(e.at).toLocaleTimeString("en-GB")}  ${e.type.padEnd(11)} ${c(color, text)}`);
+    console.log(`${new Date(e.at).toLocaleTimeString("en-GB")}  ${(e.role ?? "").padEnd(9)} ${e.type.padEnd(10)} ${c(color, text)}`);
   }
   shown = list.length;
   return list;
@@ -46,7 +50,7 @@ while (!hit) {
   await sleep(150);
   const list = show(), last = list.at(-1);
   if (crew.left()) { console.log("The run stopped too early."); process.exit(1); }
-  if (list.some((e) => e.type === "finding") && last.type === "step" && last.text === "verify") { await sleep(1500); if (all().length === list.length) hit = last.data.jobId; }
+  if (list.some((e) => e.type === "finding") && stepOf(last) === "verify") { await sleep(1500); if (all().length === list.length) hit = last.data.jobId; }
 }
 process.kill(-crew.pid, "SIGKILL");
 banner("41;37", `PLUG PULLED: kill -9 while ${job(hit)} was in the step "verify" (signal: ${await crew.over})`);
@@ -58,7 +62,7 @@ while (!crew.left()) { await sleep(150); show(); }
 show();
 banner(36, "CHECK");
 const steps = all().filter((e) => e.type === "step" && e.data?.jobId === hit);
-const count = (name, list = steps) => list.filter((e) => e.text === name).length;
+const count = (name, list = steps) => list.filter((e) => stepOf(e) === name).length;
 console.log(`${job(hit)}: "fuzz" ran ${count("fuzz")} time, finished before the kill and was kept.`);
 console.log(`${job(hit)}: "verify" started ${count("verify")} times, because it was cut off. "record" ran ${count("record")} time.`);
 const check = spawnSync(process.execPath, ["src/cli.ts", "verify-log", logFile()], { cwd: repo, encoding: "utf8" });
