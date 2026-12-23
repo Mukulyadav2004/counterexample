@@ -10,6 +10,7 @@ const COMMANDS = [
   "night",
   "resume",
   "report",
+  "story",
   "verify-log",
   "line-endings",
 ] as const;
@@ -72,6 +73,13 @@ async function main(): Promise<void> {
       const [dir, extra] = process.argv.slice(3);
       if (!dir || extra) { console.error("Usage: report <run-folder>"); process.exitCode = 2; return; }
       await (await import("./report.ts")).writeReport(dir);
+      return;
+    }
+
+    case "story": {
+      const [dir, extra] = process.argv.slice(3);
+      if (!dir || extra) { console.error("Usage: story <run-folder>"); process.exitCode = 2; return; }
+      (await import("./story.ts")).writeStory(dir);
       return;
     }
 

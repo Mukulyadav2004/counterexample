@@ -1,23 +1,49 @@
 # Counterexample
 
-A crew of agents that spends the night on a TypeScript project. It finds inputs on which a function gives a wrong answer, and it works off the issues that SonarQube reports. A coding agent writes every change. A change is merged only when it is proven right and SonarQube is green.
+**A crew of agents that finds the input that proves your code wrong, then proves the fix right.**
+
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=Mukulyadav2004_counterexample&metric=alert_status)](https://sonarcloud.io/project/overview?id=Mukulyadav2004_counterexample)
+
+At 11:40 IST on 23 December I started the crew on [Omega](https://github.com/future-agi/omega), the agent framework it is built on, and walked away. **Twelve seconds later it had found a bug in Omega itself.** Three minutes later [Tirion](https://www.tirioncode.com/) had written a fix, the crew had compared the old and the new function 1,976,583 times, SonarQube's quality gate was green, and the fix was merged into my fork. By 11:50 a second real bug had gone the same way. Then it kept working, alone, for 6 hours 17 minutes.
+
+In the evening it got a second duty: it works off the issues that SonarQube already reports, and proves for each change that nothing else changed.
 
 **A model never decides whether something is a bug, or whether a fix is correct.** Both are decided by running code.
 
-Built for the [WeMakeDevs Night Shift hackathon](https://www.wemakedevs.org/hackathons/nightshift) with [Tirion](https://www.tirioncode.com/), [Omega](https://github.com/future-agi/omega) and [SonarQube Cloud](https://sonarcloud.io/project/overview?id=Mukulyadav2004_counterexample).
+> **Demo video:** VIDEO_LINK
+
+Built for the [WeMakeDevs Night Shift hackathon](https://www.wemakedevs.org/hackathons/nightshift) with Tirion, Omega and [SonarQube Cloud](https://sonarcloud.io/project/overview?id=Mukulyadav2004_counterexample).
+
+## Where to look
+
+| What the hackathon asks | Where to see it |
+| --- | --- |
+| Tirion built the project | Every commit says who built it. The steps "built with Tirion", their prompts and what Tirion answered are in [`docs/build/`](docs/build/) |
+| Tirion works inside the crew | Tirion is the Fixer. It wrote every change in the [pull requests of the fork](https://github.com/Mukulyadav2004/omega/pulls?q=is%3Apr) |
+| The agents rely on SonarQube | They take work from its open issues, and nothing is merged until it is green. [PR 6](https://github.com/Mukulyadav2004/omega/pull/6): every answer was the same, SonarQube said no, so it was closed and went back to Tirion |
+| SonarQube on this repo | [Gate passed](https://sonarcloud.io/project/overview?id=Mukulyadav2004_counterexample), and [the issues it found and we fixed](https://sonarcloud.io/project/issues?id=Mukulyadav2004_counterexample&issueStatuses=FIXED) |
+| Clear roles that hand over work | [The night, step by step](runs/2026-12-23-official/STORY.md), made from the log |
+| No finished work is repeated | `npm ci && npm run plug`: two minutes, no keys |
+| Six hours unattended, with a log | [Morning report](runs/2026-12-23-official/MORNING.md), [full log](runs/2026-12-23-official/night.jsonl) |
+| A real chore | Two real bugs in Omega, one reported upstream by hand: [future-agi/omega issue 833](https://github.com/future-agi/omega/issues/833) |
 
 ## What it did
 
-The crew ran on Omega itself, 3,026 functions, in a [fork](https://github.com/Mukulyadav2004/omega). In the first ten minutes of the run of 23 December it found, fixed, proved and merged two real bugs without anyone touching it:
+![Results of the long run](docs/img/results.png)
 
-| Bug | Smallest input that shows it | Fix | Proof |
-| --- | --- | --- | --- |
-| `extractJsonFromReply` misses the JSON in a model's reply | 64 brackets before it, for example citations like `[1]` | [PR 2](https://github.com/Mukulyadav2004/omega/pull/2) | 20,743 inputs, old against new |
-| `SseDecoder` changes or loses an event | a chunk that ends between `\r` and `\n` | [PR 1](https://github.com/Mukulyadav2004/omega/pull/1) | 1,976,583 comparisons |
+The crew ran on Omega itself, 3,026 functions, in a [fork](https://github.com/Mukulyadav2004/omega).
 
-Both were still in Omega's `main` and `develop` on 23 December. I reported the first one by hand: [future-agi/omega issue 833](https://github.com/future-agi/omega/issues/833). A third finding, `extractStructuredOutput`, had the same cause and was closed by PR 2; the crew noticed that by itself.
+| | Bug | Smallest input that shows it | Fix | Compared, old against new |
+| --- | --- | --- | --- | ---: |
+| F-001 | `SseDecoder` changes or loses an event | a chunk that ends between `\r` and `\n` | [PR 1](https://github.com/Mukulyadav2004/omega/pull/1), merged | 1,976,583 |
+| F-002 | `extractJsonFromReply` misses the JSON in a model's reply | 64 brackets before it, for example citations like `[1]`. With 63 it works | [PR 2](https://github.com/Mukulyadav2004/omega/pull/2), merged | 20,743 |
+| F-003 | `extractStructuredOutput`, same cause | same as F-002 | closed by PR 2, which the crew noticed by itself | |
 
-It ran for more than six hours without me. Read the [morning report](runs/2026-12-23-official/MORNING.md) first, then the [full log](runs/2026-12-23-official/night.jsonl).
+![Before and after for F-002](docs/img/before-after.png)
+
+Both were still in Omega's `main` and `develop` on 23 December. I reported F-002 by hand. The crew never writes to the upstream project.
+
+**The clean-up night.** In the evening the crew ran once more, for 51 minutes, only with its second duty: [morning report](runs/2026-12-23-clean-up/MORNING.md), [step by step](runs/2026-12-23-clean-up/STORY.md), [log](runs/2026-12-23-clean-up/night.jsonl). SonarQube read 876 files of the fork and listed 742 open issues. 137 of them are inside functions that the crew can compare before and after a change. 5 functions were cleaned up, proven unchanged on about 20,000 texts each, and merged ([parseX11Color](https://github.com/Mukulyadav2004/omega/pull/3), [extractCodeBlocks](https://github.com/Mukulyadav2004/omega/pull/4), [orchestrationScriptRunTitle](https://github.com/Mukulyadav2004/omega/pull/5), [canonicalJson](https://github.com/Mukulyadav2004/omega/pull/7), [sanitizeDockerName](https://github.com/Mukulyadav2004/omega/pull/8)). That is 5 issues. SonarQube read the fork again at the end and no longer lists the issues of all of them. 1 attempt was refused on the way: 1 by SonarQube, for example [PR 6](https://github.com/Mukulyadav2004/omega/pull/6). This run is shorter than six hours and does not replace the long one. It shows the second duty on a real project.
 
 **After the run** I added a fourth rule, for line endings. On Omega it compared 446 of 3,026 functions and pointed at 10 ([report](runs/2026-12-23-line-endings/LINE-ENDINGS.md)). The most serious one is `parseContractVerificationVerdict`: it reads a checker's `FAIL` as `abstain` when the reply has Windows line endings and another line after the last counterexample, so a failed check is lost. Most of the others refuse `\r` on purpose or never get such a text. That is why this rule only reports.
 
@@ -80,7 +106,7 @@ SonarQube Cloud works in three places.
 
 - **At night, as a source of work.** The Inspector has it read [the fork](https://sonarcloud.io/project/overview?id=Mukulyadav2004_omega) and takes over the open issues that the crew can prove a change for.
 - **At night, on every change.** The crew opens a pull request in the fork, waits for its quality gate, and merges only when it is green. When the gate is red, its issues go back to Tirion for the next attempt. In a file that SonarQube has already read on main, one new issue is enough to send a change back. (Until the evening of 23 December this way back was broken: the crew asked for the issues with a parameter that the API no longer takes. Both gates of the long run were green the first time, so nobody saw it. It came to light when the clean-up duty was built.)
-- **On this repo, on every push.** It found real points in the crew's own code, and Tirion fixed them. Commands were started by name, so the first match in `PATH` decided which program ran: that is now [`src/executable.ts`](src/executable.ts) ([step 12](docs/build/prompts/12-sonar.md)). Lists were sorted without a compare function, and the temporary folder came straight from the environment ([step 13](docs/build/prompts/13-sorting.md)). Today there are [no open issues](https://sonarcloud.io/project/issues?id=Mukulyadav2004_counterexample&issueStatuses=OPEN%2CCONFIRMED).
+- **On this repo, on every push.** It found real points in the crew's own code, and Tirion fixed them. Commands were started by name, so the first match in `PATH` decided which program ran: that is now [`src/executable.ts`](src/executable.ts) ([step 12](docs/build/prompts/12-sonar.md)). Lists were sorted without a compare function, and the temporary folder came straight from the environment ([step 13](docs/build/prompts/13-sorting.md)). In the evening it found one more in the new code, and Tirion fixed that too ([step 14](docs/build/prompts/14-defaults.md)). Today there are [no open issues](https://sonarcloud.io/project/issues?id=Mukulyadav2004_counterexample&issueStatuses=OPEN%2CCONFIRMED).
 
 ## Try it
 
@@ -113,20 +139,22 @@ npm run night      # DUTY=clean-up npm run night only works off SonarQube issues
 - A finding in code that handles secrets goes to a private folder. The log shows only a count.
 - It never writes to the upstream project. I read each finding and file it by hand.
 
-## Limits
+## Limits, honestly
 
-- It finds what it can find early. All three findings came in the first quarter of an hour. After that the crew checked single functions for a minute each, and for most of them the first rule does not apply. The log says so each time. More rules would help more than more hours.
+- **Most functions were only checked for crashes.** In the long run that is 2,765 of 3,026, because their answer does not come from the end of the text. 190 did not load outside their own program, 2 were inconclusive.
+- **It finds what it can find early.** All three bugs came in the first quarter of an hour. After that the crew checked single functions for a minute each. More rules would help more than more hours. That is why it now cleans up when there is nothing left to hunt.
+- **The local model did not answer.** The Scout asks a small model to pick one of its top ten functions. It gave no usable answer three times, so the Scout switched it off and picked by its fixed score. The log shows it.
+- **One false alarm.** The run of the night before flagged a function that throws a `TypeError` on purpose. The crash rule was narrowed after that ([runs/README.md](runs/README.md)).
 - It tests exported functions that take one string, and parsers with an adapter. That is a small part of a project.
-- The clean-up leaves most SonarQube issues alone: those outside such functions, and those in functions whose tests do not reach at least five different answers.
+- The clean-up leaves most SonarQube issues alone: those outside such functions, and those in functions whose tests do not reach at least five different answers. A rule that asks for a different behaviour, like another hash, cannot be satisfied without changing answers, so such an issue is given up and left to a human.
 - The proof is testing, not mathematics. It covers many inputs, not all.
 - Pull requests on the Omega fork are scanned without coverage, because Omega has no coverage provider installed.
-- The first rule needs a function whose answer comes from the payload. Most functions are not like that and are only checked for crashes.
 
 ## How it was built
 
-Tirion was the main tool: it wrote the crew in 16 steps with ChatGPT's `gpt-6.2-sol` (the first step with `gpt-5.4-nano`). Every prompt is in [`docs/build/prompts/`](docs/build/prompts/), and each commit says who built it.
+Tirion was the main tool: it wrote the crew step by step with ChatGPT's `gpt-6.2-sol` (the first step with `gpt-5.4-nano`). Every prompt is in [`docs/build/prompts/`](docs/build/prompts/), and each commit says who built it.
 
-Other AI tools: **Claude** planned the project, wrote the prototype in [`docs/prototype/`](docs/prototype/) and the prompts, reviewed the code, finished step 9 (`src/prove.ts`) when the provider's safety filter stopped Tirion on a false alarm, wrote the line endings rule (`src/line-endings.ts`, `src/test-texts.ts`) and the clean-up duty (`src/sonar-issues.ts`, `src/clean-up.ts`, `src/function-span.ts`, `src/roles.ts`), and made the corrections in the commits marked "with Claude".
+Other AI tools: **Claude** planned the project, wrote the prototype in [`docs/prototype/`](docs/prototype/) and the prompts, reviewed the code, finished step 9 (`src/prove.ts`) when the provider's safety filter stopped Tirion on a false alarm, wrote the line endings rule (`src/line-endings.ts`, `src/test-texts.ts`) and the clean-up duty (`src/sonar-issues.ts`, `src/clean-up.ts`, `src/function-span.ts`, `src/roles.ts`) and the story made from a log (`src/story.ts`), and made the corrections in the commits marked "with Claude".
 
 ## License
 

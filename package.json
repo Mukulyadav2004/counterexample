@@ -26,6 +26,7 @@
     "plug": "node scripts/plug.mjs",
     "resume": "node src/cli.ts resume",
     "report": "node src/cli.ts report",
+    "story": "node src/cli.ts story",
     "line-endings": "node src/cli.ts line-endings"
   }
 }
