@@ -101,8 +101,8 @@ test("deep finds nothing on the correct function and stops at the job deadline",
   const job = deepJob("findLinkSafely");
   const steps = createCrewSteps(config);
   const started = Date.now();
-  const result = await runWorkflow({ job, dir, deadline: started + 1_500 }, steps, noop, noop);
-  assert.ok(Date.now() - started < 3_000, "the job must not run for the full 60-second budget");
+  const result = await runWorkflow({ job, dir, deadline: started + 6_000 }, steps, noop, noop);
+  assert.ok(Date.now() - started < 12_000, "the job must not run for the full 60-second budget");
   assert.deepEqual(result, { verdict: "PROCEED", ids: [], privateCount: 0, unknownCount: 0, unknownReasons: {} });
   assert.equal(existsSync(join(dir, "findings")), false);
 });

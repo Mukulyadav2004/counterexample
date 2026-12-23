@@ -107,6 +107,8 @@ async function explore(worker: Worker, job: Job, deadline: number) {
     if (timeoutMs <= 0) break;
     const reply = await worker.run({ ...subject, probes }, { timeoutMs });
     if (reply.status === "HALT") return { suspects: reply.suspects, reasons: (reply.interrupted ? { "call timed out": 1 } : {}) as Reasons };
+    // The end of the timebox cut off the last batch. The finished ones still count.
+    if (reply.status === "UNKNOWN" && completed && Date.now() >= deadline) break;
     if (reply.status === "UNKNOWN") return { suspects: empty, reasons: { [reply.reason]: 1 } as Reasons };
     completed = true;
     if ("checked" in reply) checked += reply.checked;

@@ -57,6 +57,9 @@ function checkout(t: TestContext) {
   git(base, "commit", "-m", "Baseline");
   git(root, "clone", "--bare", base, fork);
   git(root, "clone", fork, repo);
+  // The product commits as the user of the checkout. A CI runner has none.
+  git(repo, "config", "user.name", "Test");
+  git(repo, "config", "user.email", "test@example.test");
   git(repo, "checkout", "--detach", "origin/main");
   const baseCommit = git(repo, "rev-parse", "HEAD");
   writeFileSync(join(repo, file), fixed);
