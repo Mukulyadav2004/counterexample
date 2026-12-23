@@ -106,7 +106,9 @@ export async function failingOnBase(checkout: Checkout, id: string, suspect: Sus
       { CX_WORKSPACES: JSON.stringify(expandFolders(base, config.workspaces)) });
     if (exit.broken) return "UNKNOWN";
     if (exit.code === 0) return "HALT";
-    return exit.code === 1 && new RegExp(`^not ok 1 - ${id}:`, "m").test(exit.output) && /^\s+code: 'ERR_ASSERTION'$/m.test(exit.output)
+    // The whitespace can also be a preceding blank line rather than same-line indentation.
+    const assertion = /^(?:[^\S\r\n\u2028\u2029]+|[^\S\r\n\u2028\u2029]*[\r\n\u2028\u2029])code: 'ERR_ASSERTION'$/m;
+    return exit.code === 1 && new RegExp(`^not ok 1 - ${id}:`, "m").test(exit.output) && assertion.test(exit.output)
       ? "PROCEED" : "UNKNOWN";
   } finally { rmSync(temp, { recursive: true, force: true }); }
 }

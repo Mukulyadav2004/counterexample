@@ -4,6 +4,7 @@ import { existsSync, readFileSync, renameSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { TargetConfig } from "./config.ts";
 import { hasCode, publishFile } from "./durable-file.ts";
+import { executable } from "./executable.ts";
 import { askLocal, type ModelOptions } from "./local-model.ts";
 import { readLog, type LogEvent } from "./log.ts";
 import { listTargets, type Target } from "./manifest.ts";
@@ -35,11 +36,11 @@ export function recordTried(dir: string, { target, codeHash }: Tried) {
 function filesSince(repo: string, cutoff: number) {
   const localChange = (file: string) => statSync(file).mtimeMs >= cutoff;
   if (!existsSync(join(repo, ".git"))) return localChange;
-  const gitNames = (...args: string[]) => new Set(execFileSync("git", ["-C", repo, ...args], {
+  const gitNames = (...args: string[]) => new Set(execFileSync(executable("git"), ["-C", repo, ...args], {
     encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
   }).split("\0").filter(Boolean));
   const tracked = gitNames("ls-files", "-z");
-  const head = spawnSync("git", ["-C", repo, "rev-parse", "--verify", "--quiet", "HEAD"], { stdio: "ignore" });
+  const head = spawnSync(executable("git"), ["-C", repo, "rev-parse", "--verify", "--quiet", "HEAD"], { stdio: "ignore" });
   if (head.status === 1) return localChange;
   if (head.status !== 0) throw new Error("Could not read repository HEAD", { cause: head.error });
   const recent = gitNames("log", `--since-as-filter=${new Date(cutoff).toISOString()}`, "--format=", "--name-only", "--no-renames", "-z", "HEAD", "--");

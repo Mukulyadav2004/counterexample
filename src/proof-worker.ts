@@ -11,7 +11,7 @@ export type Observation = ({ value: unknown } | { error: unknown; crash: boolean
 type Module = Record<string, unknown>;
 
 export function argument(input: Argument) {
-  if (input && typeof input === "object" && "special" in input) return input.special === "NaN" ? NaN : undefined;
+  if (input && typeof input === "object" && "special" in input) return input.special === "NaN" ? Number.NaN : undefined;
   return input;
 }
 

@@ -11,7 +11,7 @@ type Source = { names: Set<string>; imports: Set<string> };
 
 const sensitive = /redact|mask|secret|token|credential/i;
 const testFolder = /^(?:__tests?__|__fixtures?__|tests?|fixtures?|node_modules)$/i;
-const testFile = /(?:^|[._-])(?:test|spec|fixtures?)[._-]|\.d\.[cm]?ts$/i;
+const testFile = /(?:(?:^|[._-])(?:test|spec|fixtures?)[._-]|\.d\.[cm]?ts$)/i;
 
 export function isPrivate(file: string, fn: string) { return sensitive.test(file) || sensitive.test(fn); }
 

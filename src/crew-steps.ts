@@ -102,7 +102,7 @@ async function explore(worker: Worker, job: Job, deadline: number) {
     const remaining = deadline - Date.now();
     // Avoid starting another batch right at the end of the timebox.
     if (remaining <= (completed ? 50 : 0)) break;
-    const probes = await fc.sample(probe, { seed: (seed + batch) | 0, numRuns: 8 });
+    const probes = await fc.sample(probe, { seed: Int32Array.of(seed + batch)[0], numRuns: 8 });
     const timeoutMs = Math.min(deadline - Date.now(), workerTimeoutMs);
     if (timeoutMs <= 0) break;
     const reply = await worker.run({ ...subject, probes }, { timeoutMs });

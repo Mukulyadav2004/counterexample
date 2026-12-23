@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadTarget, type TargetConfig } from "./config.ts";
 import { checkCheckouts, checkUpstream, type Report } from "./doctor-checkout.ts";
+import { executable } from "./executable.ts";
 import { repository } from "./gate-pr.ts";
 
 const cli = fileURLToPath(new URL("./cli.ts", import.meta.url));
@@ -22,7 +23,7 @@ function run(command: string, args: string[], timeout = timeoutMs) {
 }
 
 function checkTool(report: Report, tool: string, fix: string) {
-  const ok = run(tool, ["--version"]) !== undefined;
+  const ok = run(executable(tool), ["--version"]) !== undefined;
   report(ok ? "OK" : "FIX", `${tool} --version ${ok ? "works" : "failed"}`, fix);
   return ok;
 }
@@ -35,10 +36,10 @@ function checkFork(config: TargetConfig, gh: boolean, repo: string | undefined, 
     '"${EDITOR:-vi}" "targets/$TARGET/counterexample.config.json"');
   if (repo) checkUpstream(repo, report);
   if (!gh) return;
-  const signedIn = run("gh", ["auth", "status", "--hostname", "github.com"]) !== undefined;
+  const signedIn = run(executable("gh"), ["auth", "status", "--hostname", "github.com"]) !== undefined;
   report(signedIn ? "OK" : "FIX", `gh ${signedIn ? "is signed in" : "is not signed in"}`, "gh auth login --hostname github.com");
   if (!distinct || !signedIn) return;
-  const write = run("gh", ["api", `repos/${slug}`, "--jq", ".permissions.push", "--hostname", "github.com"]) === "true";
+  const write = run(executable("gh"), ["api", `repos/${slug}`, "--jq", ".permissions.push", "--hostname", "github.com"]) === "true";
   report(write ? "OK" : "FIX", `Fork write access ${write ? "confirmed" : "not confirmed (use an account with Write access)"}`,
     "gh auth refresh --hostname github.com -s repo");
 }

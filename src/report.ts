@@ -76,9 +76,9 @@ function findingsTable(visible: Finding[], events: Event[]) {
 
 function summaryText(text: string | undefined) {
   const answer = text?.trim() ?? "";
-  const sentences = answer.match(/[^.!?]+[.!?]/g);
-  if (answer.length > 600 || !/^[\p{L} ,;'.!?-]+$/u.test(answer) || sentences?.length !== 2 ||
-      sentences.join("") !== answer || sentences.some((sentence) => !/^ *\p{Lu}/u.test(sentence)) ||
+  if (answer.length > 600 || !/^[\p{L} ,;'.!?-]+$/u.test(answer)) return FALLBACK;
+  const sentences = answer.split(/[.!?]/);
+  if (sentences.length !== 3 || sentences[2] !== "" || sentences.slice(0, 2).some((sentence) => !/^ *\p{Lu}/u.test(sentence)) ||
       /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|trillion|first|second|third|dozen|single|double|twice|once)\b/i.test(answer)) return FALLBACK;
   return answer;
 }

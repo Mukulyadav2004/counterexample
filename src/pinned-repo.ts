@@ -2,9 +2,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { TargetConfig } from "./config.ts";
+import { executable } from "./executable.ts";
 
 function git(dir: string, ...args: string[]): string | undefined {
-  const result = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", timeout: 60_000, env: {
+  const result = spawnSync(executable("git"), ["-C", dir, ...args], { encoding: "utf8", timeout: 60_000, env: {
     ...process.env, GIT_TERMINAL_PROMPT: "0",
   } });
   return result.status === 0 ? result.stdout.trim() : undefined;

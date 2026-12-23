@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { env } from "./config.ts";
 import { killAgentGroup, rememberAgent } from "./crew-agent.ts";
 import { readJson, saveJson } from "./crew-queue.ts";
+import { executable } from "./executable.ts";
 
 const timeoutSeconds = 900;
 const cooldownMs = 5 * 60_000;
@@ -48,7 +49,7 @@ function start(repo: string, prompt: string, logs: string) {
   try {
     const stderr = openSync(join(logs, "stderr.log"), "wx", 0o600);
     try {
-      return spawn("tirion", args, { cwd: repo, env: childEnv, detached: true, stdio: ["ignore", stdout, stderr] });
+      return spawn(executable("tirion"), args, { cwd: repo, env: childEnv, detached: true, stdio: ["ignore", stdout, stderr] });
     } finally { closeSync(stderr); }
   } finally { closeSync(stdout); }
 }

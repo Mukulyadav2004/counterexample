@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { env, expandFolders, type TargetConfig } from "./config.ts";
+import { executable } from "./executable.ts";
 
 function contained(parent: string, path: string) {
   const name = relative(parent, path);
@@ -16,7 +17,7 @@ function localPath(repo: string, name: string) {
 
 export function git(repo: string, ...args: string[]) {
   const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
-  return execFileSync("git", ["-c", "core.hooksPath=/dev/null", "--literal-pathspecs", ...args], {
+  return execFileSync(executable("git"), ["-c", "core.hooksPath=/dev/null", "--literal-pathspecs", ...args], {
     cwd: repo, env: cleanEnv, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000,
   });
 }

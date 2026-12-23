@@ -5,6 +5,7 @@ import { basename, isAbsolute, join } from "node:path";
 import type { TargetConfig } from "./config.ts";
 import { readJson } from "./crew-queue.ts";
 import type { StepContext, StepResult } from "./crew-workflow.ts";
+import { executable } from "./executable.ts";
 import { changes, fixRepo, git, relocatedTest, testPaths } from "./fix-checkout.ts";
 import type { Finding, Proof } from "./prove.ts";
 
@@ -42,7 +43,7 @@ export function guardedRepo(config: TargetConfig, input: StepResult) {
 
 function gh(repo: string, fork: string, ...args: string[]) {
   const { SONAR_TOKEN: _token, ...env } = process.env;
-  return execFileSync("gh", [...args, "--repo", fork], {
+  return execFileSync(executable("gh"), [...args, "--repo", fork], {
     cwd: repo, env: { ...env, GH_PROMPT_DISABLED: "1", GH_DEBUG: "" }, encoding: "utf8",
     timeout: 30_000, stdio: ["ignore", "pipe", "pipe"],
   });

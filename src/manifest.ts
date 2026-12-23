@@ -107,5 +107,5 @@ export function targetsIn(file: string): Target[] {
 
 export function listTargets(repoDir: string, config: Pick<TargetConfig, "sources">): Target[] {
   const files = new Set(expandFolders(repoDir, config.sources).flatMap((folder) => [...sourceFiles(folder)]));
-  return [...files].sort().flatMap(targetsIn);
+  return [...files].sort((a, b) => a < b ? -1 : a > b ? 1 : 0).flatMap(targetsIn);
 }

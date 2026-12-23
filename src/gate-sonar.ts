@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { TargetConfig } from "./config.ts";
 import { readJson, saveJson } from "./crew-queue.ts";
 import type { StepResult } from "./crew-workflow.ts";
+import { executable } from "./executable.ts";
 import { expandCommand, git, packageFolder } from "./fix-checkout.ts";
 import { GateError, type Publication } from "./gate-pr.ts";
 import { runCheck } from "./proof-checks.ts";
@@ -88,7 +89,7 @@ export async function scan(subject: Subject, settings: Sonar, pr?: Publication, 
       await coverage(subject, folder, temp), ...(pr ? [`sonar.pullrequest.key=${pr.number}`, `sonar.pullrequest.branch=${pr.branch}`,
         "sonar.pullrequest.base=main", `sonar.scm.revision=${pr.commit}`] : ["sonar.branch.name=main"])];
     if ([repo, ...properties].some((text) => text.includes(settings.token))) throw new GateError("Sonar token must not appear in scan arguments");
-    const result = await runCheck(repo, deadline, "npx", ["--yes", "@sonar/scan", ...properties.map((value) => `-D${value}`)],
+    const result = await runCheck(repo, deadline, executable("npx"), ["--yes", "@sonar/scan", ...properties.map((value) => `-D${value}`)],
       { SONAR_TOKEN: settings.token, npm_config_offline: "false" });
     if (result.code !== 0 || result.broken) throw new GateError("Sonar scan failed");
     if (remember) {

@@ -49,7 +49,7 @@ async function row(worker: Worker, config: TargetConfig, key: "sweep" | "chunks"
     broken = true;
   }
   const missing = expected.filter((fn) => !found.has(fn));
-  const extra = [...[...found].filter((fn) => !expected.includes(fn)), ...crashes].sort();
+  const extra = [...[...found].filter((fn) => !expected.includes(fn)), ...crashes].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
   const failed = broken || missing.length > 0 || (config.strict && (extra.length > 0 || unknown > 0));
   return {
     target: config.name, rule, result: failed ? "FAIL" : skipped ? "SKIP (no adapters)" : "PASS",
