@@ -15,9 +15,9 @@ The crew ran on Omega itself, 3,026 functions, in a [fork](https://github.com/Mu
 | `extractJsonFromReply` misses the JSON in a model's reply | 64 brackets before it, for example citations like `[1]` | [PR 2](https://github.com/Mukulyadav2004/omega/pull/2) | 20,743 inputs, old against new |
 | `SseDecoder` changes or loses an event | a chunk that ends between `\r` and `\n` | [PR 1](https://github.com/Mukulyadav2004/omega/pull/1) | 1,976,583 comparisons |
 
-Both were still in Omega's `main` on 23 December. A third finding, `extractStructuredOutput`, had the same cause and was closed by PR 2; the crew noticed that by itself.
+Both were still in Omega's `main` and `develop` on 23 December. I reported the first one by hand: [future-agi/omega issue 833](https://github.com/future-agi/omega/issues/833). A third finding, `extractStructuredOutput`, had the same cause and was closed by PR 2; the crew noticed that by itself.
 
-The run was still going when I wrote this. Its log goes into `runs/` when it ends.
+It ran for more than six hours without me. Read the [morning report](runs/2026-12-23-official/MORNING.md) first, then the [full log](runs/2026-12-23-official/night.jsonl).
 
 ## How it works
 
@@ -85,6 +85,7 @@ npm run night
 
 ## Limits
 
+- It finds what it can find early. All three findings came in the first quarter of an hour. After that the crew checked single functions for a minute each, and for most of them the first rule does not apply. The log says so each time. More rules would help more than more hours.
 - It tests exported functions that take one string, and parsers with an adapter. That is a small part of a project.
 - The proof is testing, not mathematics. It covers many inputs, not all.
 - Pull requests on the Omega fork are scanned without coverage, because Omega has no coverage provider installed.
