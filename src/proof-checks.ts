@@ -12,7 +12,8 @@ import { TIMING_WANT } from "./rules.ts";
 
 export type Checkout = { base: string; fixed: string; dir: string; config: TargetConfig; adapters: string; deadline: number };
 export type Evidence = { baseCommit: string | null; baseSha256: string | null; fixedSha256: string | null };
-export const findingId = /^F-\d{3,}$/;
+/** F is a bug, C is a clean-up of SonarQube issues. */
+export const findingId = /^[FC]-\d{3,}$/;
 
 function inDirectory(dir: string, file: string) {
   const path = resolve(dir, file);
@@ -63,8 +64,8 @@ export function ownTests({ fixed, base, config }: Checkout, file: string) {
 function pathInPackage(file: string, prefix: string) { return !prefix || file.startsWith(`${prefix}${sep}`); }
 
 type Exit = { code: number | null; output: string; broken: boolean };
-export function runCheck(repo: string, deadline: number, command: string, args?: string[], env?: Record<string, string>): Promise<Exit> {
-  const timeout = Math.min(300_000, deadline - Date.now());
+export function runCheck(repo: string, deadline: number, command: string, args?: string[], env?: Record<string, string>, limitMs = 300_000): Promise<Exit> {
+  const timeout = Math.min(limitMs, deadline - Date.now());
   if (timeout <= 0 || !command.trim()) return Promise.resolve({ code: null, output: "", broken: true });
   return new Promise((done) => {
     const child = spawn(command, args ?? [], { cwd: repo, shell: args === undefined, detached: true,

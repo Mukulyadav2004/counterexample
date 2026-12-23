@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { publishFile } from "./durable-file.ts";
 import { askLocal, type ModelOptions } from "./local-model.ts";
 import { readLog, type LogEntry } from "./log.ts";
+import { cleanUpSection, closestCall, isCleanUp, tidied, type CleanUpRecord } from "./report-clean-up.ts";
 import { bulletList, cell, code, comparisons, duration, fields, files, notTested, number, plain, plural, type Fields } from "./report-view.ts";
 import type { Verdict } from "./verify-replay.ts";
 
@@ -16,6 +17,7 @@ function latest(events: Event[], match: (event: Event) => boolean) {
 }
 function readFindings(dir: string) {
   const visible: Finding[] = [];
+  const cleanUps: CleanUpRecord[] = [];
   const privateIds = new Set<string>();
   for (const name of files(dir).filter((file) => file.endsWith(".json"))) {
     const data = fields(JSON.parse(readFileSync(join(dir, name), "utf8")));
@@ -27,10 +29,11 @@ function readFindings(dir: string) {
     }
     if (!safeId.test(id) || data.id !== id || typeof data.function !== "string" || typeof data.file !== "string" ||
         typeof data.rule !== "string") throw new Error("Invalid public finding record");
+    if (isCleanUp(data)) { cleanUps.push({ ...data, id, function: data.function }); continue; }
     visible.push({ ...data, id, function: data.function, file: data.file, rule: data.rule,
       callers: typeof data.callers === "number" && Number.isSafeInteger(data.callers) && data.callers >= 0 ? data.callers : undefined });
   }
-  return { visible, privateIds };
+  return { visible, cleanUps, privateIds };
 }
 
 function facts(log: LogEntry[]) {
@@ -93,35 +96,48 @@ function resultText(result: unknown) {
   return "Result: UNKNOWN. Some checks could not run, so this does not mean that there are no bugs.";
 }
 
-function yourTurn(visible: Finding[], merged: number, human: number) {
-  if (!visible.length && !human) return "Nothing to decide.";
+function yourTurn(visible: Finding[], merged: number, human: number, tidy: number) {
+  if (!visible.length && !human && !tidy) return "Nothing to decide.";
   const steps = [
     merged ? `Read the ${plural(merged, "merged fix", "merged fixes")} below. They are in the fork only.` : "",
-    human ? `Look at the ${plural(human, "finding")} under "Needs a human".` : "",
+    tidy ? `Skim the ${plural(tidy, "merged clean-up")}. The answers stayed the same, so read them for taste, not for bugs.` : "",
+    human ? `Look at the ${plural(human, "item")} under "Needs a human".` : "",
     visible.length ? "Read the issue drafts in `drafts/`. File them upstream yourself if you agree. The crew files nothing there." : "",
   ].filter(Boolean);
   return steps.map((step, i) => `${i + 1}. ${step}`).join("\n");
 }
 
-function render(dir: string, log: LogEntry[], visible: Finding[], events: Event[], summary: string | undefined) {
+function render(dir: string, log: LogEntry[], visible: Finding[], cleanUps: CleanUpRecord[], events: Event[], summary: string | undefined) {
+  const tidyIds = new Set<unknown>(cleanUps.map(({ id }) => id));
   const of = (type: string) => events.filter((e) => e.type === type).map(({ data }) => data);
+  const bugs = (type: string) => of(type).filter(({ findingId }) => !tidyIds.has(findingId));
+  const tidy = tidied(cleanUps, events);
   const who = (data: Fields) => cell(data.findingId ?? data.function ?? data.file ?? "Subject not recorded");
   const human = new Map(of("needs-human").map((data) => [data.findingId, data.reason]));
   for (const f of visible) if (f.status === "needs_human" && !human.has(f.id)) human.set(f.id, undefined);
-  const merged = new Set(of("fix-merged").map((data) => data.findingId));
+  const merged = new Set(bugs("fix-merged").map((data) => data.findingId));
   const closed = new Set(of("closed").map((data) => data.findingId).filter((id) => !merged.has(id))).size;
   const mergedLine = (data: Fields) => {
     const compared = comparisons(dir, data.findingId);
     return `${who(data)}: ${fixLink(data.url)}${compared === undefined ? "" : `, old and new compared ${number(compared)} times`}`;
   };
+  const tidyLine = `**SonarQube clean-up: ${plural(tidy.merged, "function")} cleaned and merged, ${plural(tidy.issues, "issue")}, and every answer stayed the same. ${
+    plural(tidy.refused, "attempt")} refused on the way, ${number(tidy.givenUp)} given up.**`;
+  const call = closestCall([...visible, ...cleanUps], events);
+  const onlyTidy = latest(events, ({ type }) => type === "start")?.data.duty === "clean-up";
+  const bugParts = onlyTidy && !visible.length ? [] : [section("Findings", findingsTable(visible, events)),
+    section("Merged fixes", bulletList(bugs("fix-merged").map(mergedLine)))];
   return ["# Morning report",
-    `**${plural(visible.length, "bug")} found. ${number(merged.size)} fixed, proven and merged. ${number(closed)} closed by one of those fixes. ${number(human.size)} for a human.**`,
+    onlyTidy ? "Good morning. This night the crew only cleaned up what SonarQube reports. It did not hunt for bugs." : "Good morning. This is what the crew did while nobody was watching.",
+    ...(onlyTidy && !visible.length ? [] : [`**${plural(visible.length, "bug")} found. ${number(merged.size)} fixed, proven and merged. ${number(closed)} closed by one of those fixes. ${number(human.size)} for a human.**`]),
+    ...(cleanUps.length ? [tidyLine] : []),
+    ...(call ? [call] : []),
     ...(summary ? [summary] : []),
-    resultText(latest(events, ({ type }) => type === "run-result")?.data.verdict),
-    section("Your turn", yourTurn(visible, merged.size, human.size)),
-    section("Findings", findingsTable(visible, events)),
-    section("Merged fixes", bulletList(of("fix-merged").map(mergedLine))),
-    section("Rejected fixes", bulletList(of("fix-rejected").map((data) => `${who(data)}: counterexample ${code(data.counterexample)}`))),
+    ...(onlyTidy && !visible.length ? [] : [resultText(latest(events, ({ type }) => type === "run-result")?.data.verdict)]),
+    section("Your turn", yourTurn(visible, merged.size, human.size, tidy.merged)),
+    ...bugParts,
+    ...(cleanUps.length || of("sonar-round").length ? [section("SonarQube clean-up", cleanUpSection(dir, cleanUps, events, fixLink))] : []),
+    ...(bugParts.length ? [section("Rejected fixes", bulletList(bugs("fix-rejected").map((data) => `${who(data)}: counterexample ${code(data.counterexample)}`)))] : []),
     section("Needs a human", bulletList([...human].map(([id, reason]) => `${cell(id)}: ${cell(reason)}`))),
     section("What was not tested", notTested(dir, events)),
     section("Run facts", facts(log)), ""].join("\n\n");
@@ -155,7 +171,7 @@ function draft(f: Finding, test: string | undefined) {
 export async function writeReport(dir: string, options: ModelOptions = {}) {
   const log = readLog(dir);
   const findingsDir = join(dir, "findings");
-  const { visible, privateIds } = readFindings(findingsDir);
+  const { visible, cleanUps, privateIds } = readFindings(findingsDir);
   const events = log.map((entry) => ({ ...entry, data: fields(entry.data) })).filter(({ data }) =>
     data.private !== true && !(typeof data.findingId === "string" && privateIds.has(data.findingId)));
   const result = latest(events, ({ type }) => type === "run-result")?.data.verdict;
@@ -164,5 +180,5 @@ export async function writeReport(dir: string, options: ModelOptions = {}) {
   const draftsDir = join(dir, "drafts");
   if (visible.length) mkdirSync(draftsDir, { recursive: true, mode: 0o700 });
   for (const f of visible) replaceFile(join(draftsDir, `${f.id}.md`), draft(f, failingTest(findingsDir, f.id)));
-  replaceFile(join(dir, "MORNING.md"), render(dir, log, visible, events, summary));
+  replaceFile(join(dir, "MORNING.md"), render(dir, log, visible, cleanUps, events, summary));
 }

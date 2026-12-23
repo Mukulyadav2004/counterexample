@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { JsonObject, JsonValue } from "@future-agi/omega-core";
 import { hasCode, publishFile, writeDurably } from "./durable-file.ts";
 
-const order = ["fix", "commit", "sweep", "replay", "deep"] as const;
+const order = ["fix", "commit", "sweep", "sonar", "replay", "deep"] as const;
 export type JobKind = typeof order[number];
 export type Job = { id: string; kind: JobKind; attempt?: number; payload?: JsonObject;
   findingId?: string; counterexample?: JsonValue; publication?: JsonObject };
@@ -48,6 +48,7 @@ export function openQueue(dir: string) {
   const closed = new Set<string>();
   let done = 0;
   let hasSweep = false;
+  let rounds = 0;
   let active: Job | undefined;
 
   function insert(job: Job) {
@@ -55,6 +56,7 @@ export function openQueue(dir: string) {
     seen.add(job.id);
     if (job.kind !== "fix" || !job.findingId || !closed.has(job.findingId)) pending.set(job.id, job);
     hasSweep ||= job.kind === "sweep";
+    if (job.kind === "sonar") rounds++;
   }
 
   function apply(entry: Entry) {
@@ -92,7 +94,8 @@ export function openQueue(dir: string) {
     if (job) append({ action: "start", id: job.id });
     return job;
   }
-  return { add, startNext, finish: (entry: Omit<Finish, "action">) => append({ ...entry, action: "finish" }),
+  const waiting = (match: (job: Job) => boolean) => [...pending.values()].filter(match).length;
+  return { add, startNext, waiting, finish: (entry: Omit<Finish, "action">) => append({ ...entry, action: "finish" }),
     get active() { return active; }, get pending() { return pending.size; }, get done() { return done; },
-    get hasSweep() { return hasSweep; }, findings, needsHuman };
+    get hasSweep() { return hasSweep; }, get rounds() { return rounds; }, findings, needsHuman };
 }

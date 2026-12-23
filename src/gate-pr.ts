@@ -7,11 +7,14 @@ import { readJson } from "./crew-queue.ts";
 import type { StepContext, StepResult } from "./crew-workflow.ts";
 import { executable } from "./executable.ts";
 import { changes, fixRepo, git, relocatedTest, testPaths } from "./fix-checkout.ts";
+import { number, plural } from "./report-view.ts";
+import { cleanUpRule } from "./clean-up.ts";
+import { findingId as idPattern } from "./proof-checks.ts";
 import type { Finding, Proof } from "./prove.ts";
 
 export class GateError extends Error {}
 export const sha = /^[0-9a-f]{40,64}$/;
-const idPattern = /^F-\d{3,}$/;
+const branchPattern = /^night\/[\w.-]+-[FC]-\d{3,}-[1-3]$/;
 const base = "main";
 
 // gh accepts owner/repo; Git commonly uses HTTPS or SSH for the same repository.
@@ -85,11 +88,19 @@ function description(finding: Finding, proof: Proof, upstream: string) {
     return text.replaceAll("@", "\\u0040");
   };
   const line = (label: string, value: unknown) => `    ${label}: ${clean(JSON.stringify(value) ?? "not recorded")}`;
+  const evidence = [line("Proof counts", proof.counts), line("Seed", proof.seed), line("Proof base commit", proof.baseCommit), ""];
+  if (finding.rule === cleanUpRule) {
+    const issues = finding.issues ?? [];
+    return {
+      title: clean(`Clean up ${finding.function} (${plural(issues.length, "SonarQube issue")})`).slice(0, 240),
+      body: [line("Function", finding.function), ...issues.map(({ rule, line: at, message }) => line(`Line ${at}, ${rule}`, message)),
+        `    Old and new gave the same answer to ${number(proof.counts.compared)} texts.`, ...evidence, "A coding agent wrote the change."].join("\n"),
+    };
+  }
   return {
     title: clean(`${finding.function} returned the wrong result (${finding.rule})`).replace(/[\r\n\u2028\u2029]/g, " ").slice(0, 240),
     body: [line("Function", finding.function), line("Rule", finding.rule), line("Smallest input", finding.input),
-      line("Want", finding.want), line("Got", finding.got), line("Proof counts", proof.counts), line("Seed", proof.seed),
-      line("Proof base commit", proof.baseCommit), "", "A coding agent wrote the fix."].join("\n"),
+      line("Want", finding.want), line("Got", finding.got), ...evidence, "A coding agent wrote the fix."].join("\n"),
   };
 }
 
@@ -159,7 +170,7 @@ export function openPull(repo: string, config: TargetConfig, input: StepResult, 
   const { paths, finding, proof, verify } = evidence(repo, config, input, context);
   const attempt = context.job.attempt ?? 1;
   const branch = `night/${basename(context.dir)}-${finding.id}-${attempt}`;
-  if (!/^night\/[\w.-]+-F-\d{3,}-[1-3]$/.test(branch)) throw new GateError("Invalid fix branch");
+  if (!branchPattern.test(branch)) throw new GateError("Invalid fix branch");
   const { title, body } = description(finding, proof, config.upstream!);
   const { commit, remote } = prepare(repo, branch, paths, title, verify);
   const fork = config.fork!;
@@ -176,7 +187,7 @@ export function openPull(repo: string, config: TargetConfig, input: StepResult, 
 export function publication(input: StepResult): Publication {
   const { number, url, branch, commit } = input;
   if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1 || typeof url !== "string" || !safeUrl(url) ||
-      typeof commit !== "string" || !sha.test(commit) || typeof branch !== "string" || !/^night\/[\w.-]+-F-\d{3,}-[1-3]$/.test(branch)) {
+      typeof commit !== "string" || !sha.test(commit) || typeof branch !== "string" || !branchPattern.test(branch)) {
     throw new GateError("Missing pull request from open_pr");
   }
   return { number, url, branch, commit };
@@ -185,6 +196,12 @@ export function publication(input: StepResult): Publication {
 export function checkoutCommit(repo: string, commit: string) {
   if (changes(repo).some((entry) => !entry.startsWith("?? "))) throw new GateError("Fix checkout has tracked changes");
   git(repo, "checkout", "--no-overwrite-ignore", "--detach", commit);
+}
+
+/** A refused pull request does not stay open. The next attempt gets a new one. */
+export function closePull(repo: string, fork: string, pr: Publication) {
+  try { gh(repo, fork, "pr", "close", String(pr.number), "--comment", "SonarQube refused this attempt. The crew sends the issues back to the coding agent."); }
+  catch { /* It is only tidiness. The verdict does not depend on it. */ }
 }
 
 export function mergePull(repo: string, fork: string, pr: Publication) {

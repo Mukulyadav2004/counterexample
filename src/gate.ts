@@ -2,7 +2,9 @@ import { join } from "node:path";
 import type { TargetConfig } from "./config.ts";
 import type { CrewStep, StepResult } from "./crew-workflow.ts";
 import { testPaths } from "./fix-checkout.ts";
-import { checkoutCommit, GateError, guardedRepo, mergePull, openPull, publication } from "./gate-pr.ts";
+import { findingId } from "./proof-checks.ts";
+import { inScope } from "./sonar-issues.ts";
+import { checkoutCommit, closePull, GateError, guardedRepo, mergePull, openPull, publication } from "./gate-pr.ts";
 import { cleanScannerWork, qualityGate, scan, sonar } from "./gate-sonar.ts";
 import { once } from "./steps.ts";
 
@@ -21,7 +23,7 @@ export function createGateSteps(config: TargetConfig, options: { pollMs?: number
       }
     };
   const subject = (repo: string, input: StepResult, deadline: number) => {
-    if (typeof input.file !== "string" || typeof input.findingId !== "string" || !/^F-\d{3,}$/.test(input.findingId)) {
+    if (typeof input.file !== "string" || typeof input.findingId !== "string" || !findingId.test(input.findingId)) {
       throw new GateError("Missing proven source or test");
     }
     const { source, test } = testPaths(repo, input.file, input.findingId, config.resetPaths);
@@ -33,16 +35,21 @@ export function createGateSteps(config: TargetConfig, options: { pollMs?: number
       ({ ...input, ...openPull(repo, config, input, context) })),
     gate: guarded("Could not check the Sonar quality gate", async (repo, input, { dir, deadline }) => {
       const pr = publication(input);
-      const target = subject(repo, input, deadline);
+      // SonarQube can only tell a new issue from an old one in a file that it has read on main.
+      const target = { ...subject(repo, input, deadline), strict: typeof input.file === "string" && inScope(dir, input.file) };
       cleanScannerWork(repo);
       checkoutCommit(repo, pr.commit);
-      return { ...input, ...await qualityGate(target, sonar(config), pr, dir, options.pollMs) };
+      const decided = await qualityGate(target, sonar(config), pr, dir, options.pollMs);
+      if (decided.verdict === "HALT") closePull(repo, config.fork!, pr);
+      return { ...input, ...decided };
     }),
     merge: guarded("Could not merge the pull request or refresh fork main", async (repo, input, { dir, deadline }) => {
       const pr = publication(input);
       if (input.gateCommit !== pr.commit) throw new GateError("A green quality gate is required for this commit");
       const target = subject(repo, input, deadline);
       const main = mergePull(repo, config.fork!, pr);
+      // The inspector reads all of main again before the next round.
+      if (inScope(dir, target.source)) return { ...input, mainScanFailed: false };
       let mainScanFailed = true;
       try {
         const { value } = await once(join(dir, "steps"), `scan-main-${pr.number}-${pr.commit}`, async () => {

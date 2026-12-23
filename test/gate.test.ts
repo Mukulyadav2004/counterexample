@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -30,7 +30,7 @@ async function fakeSonar(t: TestContext, status?: string) {
       res.end(JSON.stringify({ task: { status: requests.length < 2 ? "PENDING" : "SUCCESS", analysisId: "analysis12" } }));
     } else if (path === "/api/qualitygates/project_status?analysisId=analysis12" && status) {
       res.end(JSON.stringify({ projectStatus: { status } }));
-    } else if (path.startsWith("/api/issues/search?components=example_project&pullRequest=12&")) {
+    } else if (path.startsWith("/api/issues/search?componentKeys=example_project&pullRequest=12&issueStatuses=OPEN%2CCONFIRMED&")) {
       res.end(JSON.stringify({ issues: [{ rule: "typescript:S123", line: 8, message: `Simplify this (${token})`, ignored: true }] }));
     } else { res.writeHead(404); res.end(); }
   });
@@ -191,4 +191,38 @@ test("an inconclusive publication retries the gate and merged closures survive r
     { type: "fix-opened", data: { findingId: "F-001", url: opened.url } }, { type: "fix-merged", data: { findingId: "F-001", url: opened.url } },
     { type: "closed", data: { findingId: "F-002" } },
   ]);
+});
+
+test("in a file that SonarQube has read on main, one new issue sends a green pull request back", async (t) => {
+  const f = await setup(t, "OK");
+  const opened = await f.steps.open_pr(f.input, f.context);
+  assert.equal((await f.steps.gate(opened, f.context)).verdict, "PROCEED"); // it cannot tell new from old here
+  saveJson(f.dir, "sonar-scope.json", [{ file, fn: "f" }]);
+  const result = await f.steps.gate(opened, f.context);
+  assert.equal(result.verdict, "HALT", JSON.stringify(result));
+  assert.deepEqual(result.counterexample, { check: "SonarQube",
+    issues: [{ rule: "typescript:S123", line: 8, message: "Simplify this ([redacted])" }] });
+});
+
+test("a clean-up gets a pull request of its own and leaves the scan of main to the next round", async (t) => {
+  const f = await setup(t, "OK");
+  const test = generated.replace("F-001", "C-001");
+  renameSync(join(f.repo, generated), join(f.repo, test));
+  copyFileSync(join(f.repo, test), join(f.dir, "findings/C-001.test.ts"));
+  const proof = JSON.parse(readFileSync(join(f.dir, "proof-fix.json"), "utf8"));
+  saveJson(f.dir, "proof-fix.json", { ...proof, finding: "C-001", counts: { compared: 20_205 } });
+  saveJson(join(f.dir, "findings"), "C-001.json", { id: "C-001", file, function: "f", rule: "sonarqube", texts: ["a"],
+    issues: [{ key: "K", rule: "typescript:S8786", line: 1, message: "Simplify @this", minutes: 5 }] });
+  const context = { ...f.context, job: { id: "fix-C-001-1", kind: "fix", findingId: "C-001", attempt: 1 } as const };
+  const opened = await f.steps.open_pr({ ...f.input, findingId: "C-001", test }, context);
+  assert.equal(opened.branch, "night/run-C-001-1", JSON.stringify(opened));
+  const green = await f.steps.gate(opened, context);
+  saveJson(f.dir, "sonar-scope.json", [{ file, fn: "f" }]);
+  assert.equal((await f.steps.merge(green, context)).mainScanFailed, false);
+  assert.equal(f.state(), "MERGED");
+  const calls = f.commands();
+  assert.equal(calls.filter(({ tool }) => tool === "npx").length, 1);
+  const args = calls.find((call) => call.args[1] === "create")!.args;
+  assert.equal(args[args.indexOf("--title") + 1], "Clean up f (1 SonarQube issue)");
+  assert.match(args[args.indexOf("--body") + 1], /Line 1, typescript:S8786: "Simplify \\u0040this"\n.*same answer to 20,205 texts/);
 });

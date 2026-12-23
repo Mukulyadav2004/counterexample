@@ -5,7 +5,8 @@ import { streamParts } from "./rule-replay.ts";
 
 export type Argument = string | number | boolean | null | [] | { special: "undefined" | "NaN" };
 export type Stream = { label: string; payload: StreamPayload };
-export type ProofJob = { file: string; fn: string; rule: "proof" } &
+/** With skipSlow a call over the time limit becomes a row of its own. Without it the whole batch has no result. */
+export type ProofJob = { file: string; fn: string; rule: "proof"; skipSlow?: true } &
   ({ args: Argument[] } | { streams: Stream[]; adapters: string });
 export type Observation = ({ value: unknown } | { error: unknown; crash: boolean } | { ignored: true }) & { mutated: boolean };
 type Module = Record<string, unknown>;
@@ -19,12 +20,15 @@ export function streamCuts(length: number): (number | "each")[] {
   return [0, ...Array.from({ length: length - (length > 0 ? 1 : 0) }, (_, i) => i + 1), "each"];
 }
 
-async function observe(input: unknown, text: string, invoke: () => unknown): Promise<Observation> {
+async function observe(input: unknown, text: string, invoke: () => unknown, skipSlow = false): Promise<Observation> {
   const snapshot = deserialize(serialize(input));
   const checks = new Checks(() => {});
   const start = performance.now();
   const outcome = await checks.call({ piece: "", count: 0, tail: "" }, text, invoke);
-  if (performance.now() - start > CALL_LIMIT_MS || checks.findings.get("crash")?.got === TIMING_GOT) throw new Error("call timed out");
+  if (performance.now() - start > CALL_LIMIT_MS || checks.findings.get("crash")?.got === TIMING_GOT) {
+    if (skipSlow) return { ignored: true, mutated: false };
+    throw new Error("call timed out");
+  }
   const mutated = !equal(snapshot, input);
   const row = "error" in outcome ? { error: outcome.error, crash: checks.findings.has("crash"), mutated }
     : { ...outcome, mutated };
@@ -56,7 +60,7 @@ async function callArguments(job: Extract<ProofJob, { args: Argument[] }>, modul
   const rows: Observation[] = [];
   for (const raw of job.args) {
     const input = argument(raw);
-    rows.push(await observe(input, typeof input === "string" ? input : "", () => fn(input)));
+    rows.push(await observe(input, typeof input === "string" ? input : "", () => fn(input), job.skipSlow));
   }
   return rows;
 }

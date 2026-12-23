@@ -135,7 +135,7 @@ test("resume fails a repeatedly active job and a throwing job, then continues th
   assert.match(history.find(({ type }) => type === "job-failed")!.text, /Still active/);
   const thrown = history.find(({ type, text }) => type === "job-failed" && text.includes("Job execution threw"));
   assert.ok(thrown);
-  assert.ok(history.some(({ seq, type, text }) => seq > thrown.seq && type === "step" && text === "fuzz"));
+  assert.ok(history.some(({ seq, type, text }) => seq > thrown.seq && type === "step" && text.startsWith("fuzz:")));
 });
 
 test("SIGTERM logs the interruption and releases the lock without finishing", async (t) => {

@@ -6,11 +6,13 @@ import * as fc from "fast-check";
 import { targetRepoDir, type TargetConfig } from "./config.ts";
 import type { Job } from "./crew-queue.ts";
 import type { CrewStep, StepContext, StepResult, StepTable } from "./crew-workflow.ts";
+import { createPickStep } from "./clean-up.ts";
 import { createFixStep } from "./fix.ts";
 import { createProveStep } from "./prove.ts";
 import { createGateSteps } from "./gate.ts";
 import { listTargets } from "./manifest.ts";
 import { adapterList, isLimits, isSuspect } from "./rules.ts";
+import { createReadSonarStep } from "./sonar-issues.ts";
 import { startWorker, type Suspect, type WorkerJob, type WorkerResult } from "./run-worker.ts";
 import { isPrivate } from "./verify-source.ts";
 import { verify } from "./verify.ts";
@@ -171,6 +173,6 @@ export function createCrewSteps(config: TargetConfig): StepTable {
     fix: createFixStep(config),
     prove: createProveStep(config),
     // Targets without a fork can test locally, but do not have a publication workflow.
-    ...(config.fork !== undefined && createGateSteps(config)),
+    ...(config.fork !== undefined && { ...createGateSteps(config), read_sonar: createReadSonarStep(config), pick: createPickStep(config) }),
   };
 }

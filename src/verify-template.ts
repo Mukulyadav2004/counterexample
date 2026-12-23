@@ -8,7 +8,7 @@ import { controlInput, type ReplayOptions } from "./verify-replay.ts";
 
 const literal = JSON.stringify;
 
-function importFrom(dir: string, path: string) {
+export function importFrom(dir: string, path: string) {
   const name = relative(dir, resolve(path)).split(sep).join("/");
   return literal(isAbsolute(name) || name.startsWith("../") ? name : `./${name}`);
 }
@@ -60,15 +60,7 @@ function textSetup(suspect: Suspect) {
   return { lines: [], actual: call(suspect.input), control: call(control) };
 }
 
-export function renderTest(template: string, options: ReplayOptions, dir: string, id: string, suspect: Suspect) {
-  const { lines, actual, control } = "piece" in suspect.input ? textSetup(suspect) : streamSetup(options, suspect);
-  const assertion = suspect.rule === "crash"
-    ? [`  try { await ${actual}; }`, "  catch (error) { assert.ok(!(error instanceof TypeError || error instanceof RangeError), String(error)); }"]
-    : [`  const want = await ${control};`, `  assert.deepStrictEqual(await ${actual}, want);`];
-  const values: Record<string, string> = {
-    imports: `import * as subject from ${importFrom(dir, resolve(options.repoDir, suspect.file))};`,
-    title: literal(`${id}: ${suspect.fn} obeys ${suspect.rule}`), body: [...lines, ...assertion].join("\n"),
-  };
+export function fillTemplate(template: string, values: Record<string, string>) {
   const seen = new Set<string>();
   const rendered = template.replace(/{{(\w+)}}/g, (_, key: string) => {
     if (!Object.hasOwn(values, key)) throw new Error("invalid test template placeholder");
@@ -77,4 +69,15 @@ export function renderTest(template: string, options: ReplayOptions, dir: string
   });
   if (seen.size !== Object.keys(values).length) throw new Error("missing test template placeholder");
   return rendered;
+}
+
+export function renderTest(template: string, options: ReplayOptions, dir: string, id: string, suspect: Suspect) {
+  const { lines, actual, control } = "piece" in suspect.input ? textSetup(suspect) : streamSetup(options, suspect);
+  const assertion = suspect.rule === "crash"
+    ? [`  try { await ${actual}; }`, "  catch (error) { assert.ok(!(error instanceof TypeError || error instanceof RangeError), String(error)); }"]
+    : [`  const want = await ${control};`, `  assert.deepStrictEqual(await ${actual}, want);`];
+  return fillTemplate(template, {
+    imports: `import * as subject from ${importFrom(dir, resolve(options.repoDir, suspect.file))};`,
+    title: literal(`${id}: ${suspect.fn} obeys ${suspect.rule}`), body: [...lines, ...assertion].join("\n"),
+  });
 }

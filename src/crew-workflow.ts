@@ -8,11 +8,11 @@ import type { Verdict } from "./verify-replay.ts";
 export type StepResult = JsonObject & { verdict: Verdict };
 export type StepContext = { job: Job; dir: string; key: string; deadline: number };
 export type CrewStep = (input: StepResult, context: StepContext) => StepResult | Promise<StepResult>;
-export type StepName = "fuzz" | "verify" | "record" | "deep" | "replay" | "fix" | "prove" | "open_pr" | "gate" | "merge";
+export type StepName = "fuzz" | "verify" | "record" | "deep" | "replay" | "read_sonar" | "pick" | "fix" | "prove" | "open_pr" | "gate" | "merge";
 export type StepTable = Partial<Record<StepName, CrewStep>>;
 const pipelines: Record<JobKind, StepName[]> = {
   commit: ["fuzz", "verify", "record"], sweep: ["fuzz", "verify", "record"], deep: ["deep", "verify", "record"],
-  replay: ["replay"], fix: ["fix", "prove", "open_pr", "gate", "merge"],
+  replay: ["replay"], sonar: ["read_sonar", "pick"], fix: ["fix", "prove", "open_pr", "gate", "merge"],
 };
 
 export function supports(kind: JobKind, steps: StepTable) {
@@ -25,7 +25,9 @@ function result(value: JsonValue | ContentPart[]): StepResult {
   throw new Error("Workflow step did not return a verdict");
 }
 
-function buildWorkflow(context: Omit<StepContext, "key">, steps: StepTable) {
+type Decided = (step: StepName, result: StepResult) => void;
+
+function buildWorkflow(context: Omit<StepContext, "key">, steps: StepTable, onStep: (name: StepName) => void, onDecided: Decided) {
   const { job, dir } = context;
   const tools = new ToolRegistry();
   let previous = "input";
@@ -38,10 +40,13 @@ function buildWorkflow(context: Omit<StepContext, "key">, steps: StepTable) {
         // An inconclusive publication retries the same PR, not a new patch on the same branch.
         if (job.kind === "fix" && job.publication && (name === "fix" || name === "prove" || name === "open_pr" ||
             (name === "gate" && input.gateCommit === input.commit && typeof input.commit === "string"))) return input;
-        return (await once(join(dir, "steps"), key, async () => {
+        onStep(name); // here and not on the event of the runner: a refused job still passes through the steps after it
+        const { value, reused } = await once(join(dir, "steps"), key, async () => {
           const output = result(await steps[name]!(input, { ...context, key }));
           return output.private === true ? { verdict: output.verdict, private: true } : output;
-        })).value;
+        });
+        if (!reused) onDecided(name, value);
+        return value;
       },
     });
     tools.register(operation);
@@ -55,16 +60,15 @@ function buildWorkflow(context: Omit<StepContext, "key">, steps: StepTable) {
 }
 
 export async function runWorkflow(context: Omit<StepContext, "key">, steps: StepTable,
-  onStep: (name: string) => void, onResume: (name: string, kept: number) => void): Promise<StepResult> {
+  onStep: (name: StepName) => void, onResume: (name: string, kept: number) => void, onDecided: Decided = () => {}): Promise<StepResult> {
   const { job, dir } = context;
   if (!supports(job.kind, steps)) throw new Error("Job steps unavailable");
-  const { workflow, tools } = buildWorkflow(context, steps);
+  const { workflow, tools } = buildWorkflow(context, steps, onStep, onDecided);
   const name = `checkpoint-${job.id}.json`;
   const checkpoint = readJson<AgentWorkflowCheckpoint>(join(dir, name));
   const runtime = new OmegaRuntime({ providers: new ProviderRegistry(), tools, journal: false, autoTracing: false });
   let persistenceError: unknown;
   const runner = new AgentWorkflowRunner({ runtime, journal: false, onEvent(event) {
-    if (event.kind === "workflow.step.started" && event.nodeId) onStep(event.nodeId);
     if (event.kind !== "workflow.checkpointed" || !event.checkpoint) return;
     try { saveJson(dir, name, event.checkpoint); }
     catch (error) { persistenceError = error; throw error; }

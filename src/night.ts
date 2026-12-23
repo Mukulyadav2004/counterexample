@@ -6,13 +6,16 @@ import { env, loadTarget, targetRepoDir, type TargetConfig } from "./config.ts";
 import { openCrew } from "./crew.ts";
 import { stopLeftoverAgent } from "./crew-agent.ts";
 import { readJson, saveJson, type Job } from "./crew-queue.ts";
+import { cleanUpRule } from "./clean-up.ts";
 import { createCrewSteps, createSweepJobs } from "./crew-steps.ts";
 import { supports } from "./crew-workflow.ts";
 import { hasCode } from "./durable-file.ts";
 import { acquireLock, type RunLock } from "./lock.ts";
 import { readLog, type LogEntry } from "./log.ts";
 import { listTargets } from "./manifest.ts";
+import { findingId as findingPattern } from "./proof-checks.ts";
 import { writeReport } from "./report.ts";
+import { plural } from "./report-view.ts";
 import { fixOutcome, logOpened } from "./night-fixes.ts";
 
 type Run = { target: string; commit: string | null; startedAt: string; hours: number; finished?: true };
@@ -93,16 +96,29 @@ function journal(crew: Crew, history: LogEntry[]) {
 
 type Journal = ReturnType<typeof journal>;
 
+/** Hunting for bugs and cleaning up what SonarQube reports. DUTY=hunt or DUTY=clean-up keeps the crew to one of them. */
+function duties() {
+  const duty = process.env.DUTY || "both";
+  if (!["both", "hunt", "clean-up"].includes(duty)) throw new Error("DUTY must be hunt, clean-up or both");
+  return { hunt: duty !== "clean-up", cleanUp: duty !== "hunt" };
+}
+
 // Verification publishes files before the workflow checkpoints. Recover even those orphaned by a crash.
 function publishFindings(dir: string, crew: Crew, log: Journal, canFix: boolean) {
   const findings: string[] = [];
   const folder = join(dir, "findings");
   for (const { name } of entries(folder)) {
-    if (!/^F-\d{3,}\.json$/.test(name)) continue;
-    const record = readJson<{ function: string; file: string; rule: string; private?: boolean }>(join(folder, name));
+    const findingId = name.replace(/\.json$/, "");
+    if (findingId === name || !findingPattern.test(findingId)) continue;
+    const record = readJson<{ function: string; file: string; rule: string; private?: boolean; issues?: unknown[] }>(join(folder, name));
     if (!record || record.private) continue;
-    const findingId = name.slice(0, -5);
     if (canFix) crew.queue.add([{ id: `fix-${findingId}-1`, kind: "fix", findingId, attempt: 1 }]);
+    if (record.rule === cleanUpRule) {
+      const issues = record.issues?.length ?? 0;
+      log.once("clean-up", `${findingId}: ${plural(issues, "SonarQube issue")} in ${record.function}`,
+        { findingId, function: record.function, file: record.file, issues });
+      continue;
+    }
     log.once("finding", `${findingId}: ${record.function} violates ${record.rule}`,
       { findingId, function: record.function, file: record.file, rule: record.rule });
     if (!crew.queue.findings.has(findingId)) findings.push(findingId);
@@ -145,8 +161,13 @@ async function runJob(dir: string, crew: Crew, log: Journal, deadline: number, c
     log.once("private-findings", `${result.privateCount} private finding(s)`, { jobId: job.id, count: result.privateCount });
   }
   if (result.verdict === "UNKNOWN" && job.kind !== "fix") {
-    const reason = "Job checks were inconclusive";
+    const reason = job.kind === "sonar" && typeof result.reason === "string" ? result.reason : "Job checks were inconclusive";
     log.once("not-tested", reason, { jobId: job.id, reason, count: result.unknownCount ?? 1 });
+  }
+  if (job.kind === "sonar" && result.verdict === "PROCEED") {
+    const { open, inReach, functions, files, picked, leftAlone, gone, left } = result;
+    log.once("sonar-round", `SonarQube: ${String(open)} open issues in ${String(files)} files of fork main, ${String(inReach)} in reach`,
+      { jobId: job.id, open, inReach, functions, files, picked, leftAlone, gone, left });
   }
   logOpened(dir, job, log);
   crew.queue.finish({ id: job.id, findings, ...fixOutcome(job, result, log, canFix) });
@@ -179,6 +200,7 @@ function handleSignals(lock: RunLock, log: Journal) {
 
 export async function runNight({ resumeOnly }: { resumeOnly: boolean }): Promise<number> {
   const config = loadTarget(env("TARGET"));
+  const { hunt, cleanUp } = duties();
   const opened = openRun(process.env.RUNS_DIR || "runs", config, resumeOnly);
   if (!opened) { console.error(`No unfinished run for ${config.name}`); return 2; }
   const { dir, lock, run, resumed } = opened;
@@ -187,7 +209,7 @@ export async function runNight({ resumeOnly }: { resumeOnly: boolean }): Promise
     stopLeftoverAgent(dir);
     const repo = targetRepoDir(config.name);
     const steps = createCrewSteps(config);
-    const crew = openCrew(dir, repo, config, steps);
+    const crew = openCrew(dir, repo, config, steps, undefined, { hunt, cleanUp });
     const history = readLog(dir);
     const log = journal(crew, history);
     const gate = steps.gate;
@@ -201,10 +223,11 @@ export async function runNight({ resumeOnly }: { resumeOnly: boolean }): Promise
     const canFix = config.fork !== undefined && supports("fix", steps); // without a fork there is no place for a fix
     if (!history.some(({ type }) => type === "start")) {
       const functions = listTargets(repo, config).length;
-      log.append("start", `${run.target} at ${run.commit ?? "unrecorded commit"}: ${run.hours} hours, ${functions} functions`,
-        { target: run.target, commit: run.commit, hours: run.hours, functions, startedAt: run.startedAt });
+      const duty = hunt && cleanUp ? "both" : hunt ? "hunt" : "clean-up";
+      log.append("start", `${run.target} at ${run.commit ?? "unrecorded commit"}: ${run.hours} hours, ${functions} functions, duty: ${duty}`,
+        { target: run.target, commit: run.commit, hours: run.hours, functions, startedAt: run.startedAt, duty });
     }
-    if (!crew.queue.hasSweep && Date.now() < deadline) crew.queue.add(await createSweepJobs(config));
+    if (hunt && !crew.queue.hasSweep && Date.now() < deadline) crew.queue.add(await createSweepJobs(config));
     if (resumed) recoverActive(dir, crew, log, history, publishFindings(dir, crew, log, canFix), deadline);
     await runLoop(dir, crew, log, deadline, canFix);
     const incomplete = crew.queue.pending > 0 || !crew.queue.done;

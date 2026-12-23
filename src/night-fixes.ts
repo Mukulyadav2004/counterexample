@@ -2,9 +2,11 @@ import { join } from "node:path";
 import type { JsonObject } from "@future-agi/omega-core";
 import { readJson, type Job } from "./crew-queue.ts";
 import type { StepResult } from "./crew-workflow.ts";
+import { findingId as findingPattern } from "./proof-checks.ts";
 
 type Journal = { once(type: string, text: string, data: JsonObject): void };
 const maxUnclear = 8;
+const maxUnclearCleanUps = 2; // there is always another function to clean
 
 export function logOpened(dir: string, job: Job, log: Journal) {
   if (job.kind !== "fix" || !job.findingId) return;
@@ -19,7 +21,7 @@ function unclearFix(job: Job, result: StepResult, log: Journal) {
   const unclear = (typeof job.payload?.unclear === "number" ? job.payload.unclear : 0) + 1;
   const reason = typeof result.reason === "string" ? result.reason : "No answer";
   log.once("fix-unclear", `Fix ${attempt} for ${findingId} has no verdict: ${reason}`, { jobId, findingId: findingId!, attempt, reason });
-  if (unclear > maxUnclear) {
+  if (unclear > (findingId!.startsWith("C-") ? maxUnclearCleanUps : maxUnclear)) {
     log.once("needs-human", `${findingId} needs a human`, { jobId, findingId: findingId!, reason });
     return { needsHuman: findingId };
   }
@@ -32,7 +34,7 @@ function merged(findingId: string, result: StepResult, log: Journal) {
   if (typeof result.url !== "string") return {};
   log.once("fix-merged", `Merged fix for ${findingId}`, { findingId, url: result.url });
   if (result.mainScanFailed === true) log.once("main-scan-failed", "Sonar scan of fork main failed", { findingId });
-  const closes = Array.isArray(result.closes) ? result.closes.filter((id): id is string => typeof id === "string" && /^F-\d{3,}$/.test(id)) : [];
+  const closes = Array.isArray(result.closes) ? result.closes.filter((id): id is string => typeof id === "string" && findingPattern.test(id)) : [];
   for (const id of closes) log.once("closed", `${id} is closed by an earlier fix`, { findingId: id });
   return { closes: [findingId, ...closes] };
 }
@@ -48,7 +50,7 @@ export function fixOutcome(job: Job, result: StepResult, log: Journal, canFix: b
     return { closes: [findingId] };
   }
   if (result.refused === true) {
-    const reason = "The model provider refused this request";
+    const reason = typeof result.reason === "string" ? result.reason : "The model provider refused this request";
     log.once("needs-human", `${findingId} needs a human`, { jobId, findingId, reason });
     return { needsHuman: findingId };
   }

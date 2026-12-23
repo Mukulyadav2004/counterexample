@@ -3,18 +3,19 @@ import { isDeepStrictEqual as equal } from "node:util";
 import { serialize } from "node:v8";
 import type { TargetConfig } from "./config.ts";
 import { targetsIn } from "./manifest.ts";
-import { streamCorpus, textArgument, textCorpus, type Corpus, type Probe, type TextCase } from "./proof-corpus.ts";
+import { editedCorpus, streamCorpus, textArgument, textCorpus, type Corpus, type Probe, type TextCase } from "./proof-corpus.ts";
 import { argument, observations, streamCuts, type Observation, type ProofJob, type Stream } from "./proof-worker.ts";
-import { adapterList, carries, type RuleInput } from "./rules.ts";
+import { adapterList, carries, TIMING_GOT, type RuleInput } from "./rules.ts";
 import { startWorker } from "./run-worker.ts";
 import { join } from "node:path";
 
 export type Counterexample = { input: JsonValue; old: JsonValue; new: JsonValue; expected: JsonValue };
 export type Counts = { ladder: number; random: number; edges: number; compared: number; controls: number;
-  confirmed: number; ownTests: number; otherFindings: number };
+  confirmed: number; ownTests: number; otherFindings: number; tooSlow?: number };
+const loadLimitMs = 120_000;
 type Site = { file: string; fn: string };
 type Options = { base: string; fixed: string; config: TargetConfig; site: Site; input: RuleInput;
-  adapters: string; seed: number; deadline: number; counts: Counts; rule: string };
+  adapters: string; seed: number; deadline: number; counts: Counts; rule: string; texts?: string[] };
 type Worker = ReturnType<typeof startWorker>;
 type Expected = { value: unknown } | { noCrash: true };
 
@@ -79,18 +80,26 @@ async function controls(options: Options, base: Worker, corpus: Corpus<TextCase>
 type Pair = (job: ProofJob, length: number) => Promise<Observation[][]>;
 type Note = (length: number, input: JsonValue, mismatch: ReturnType<typeof compare>) => void;
 
-async function compareText(options: Options, base: Worker, pair: Pair, note: Note, input: Extract<RuleInput, { piece: string }>) {
-  const { site, counts, rule } = options;
+async function compareText(options: Options, base: Worker, pair: Pair, note: Note, input?: Extract<RuleInput, { piece: string }>) {
+  const { site, counts, rule, texts = [] } = options;
   const [old, fixed] = [options.base, options.fixed].map((dir) => targetsIn(join(dir, site.file)).find(({ fn }) => fn === site.fn));
-  const corpus = await textCorpus(input, options.seed, [...(old?.limits ?? []), ...(fixed?.limits ?? [])], old?.param === "unknown");
+  const anything = old?.param === "unknown";
+  if (!input && !texts.length) throw new Error("no texts to compare with");
+  const corpus = input ? await textCorpus(input, options.seed, [...(old?.limits ?? []), ...(fixed?.limits ?? [])], anything)
+    : await editedCorpus(texts, options.seed, anything);
   const wants = rule === "front-text" ? await controls(options, base, corpus) : new Map<Probe, Expected>();
   for (const { category, cases } of batches(corpus, 128)) {
     const args = cases.map(textArgument);
-    const [before, after] = await pair({ ...site, rule: "proof", args }, cases.length);
+    const [before, after] = await pair({ ...site, rule: "proof", args, ...(options.texts && { skipSlow: true as const }) }, cases.length);
     counts[category] += cases.length;
-    counts.compared += cases.length;
     cases.forEach((test, i) => {
       const arg = argument(args[i]);
+      if ("ignored" in before[i]) { counts.tooSlow = (counts.tooSlow ?? 0) + 1; return; } // the old function was too slow to have an answer
+      counts.compared++;
+      if ("ignored" in after[i]) {
+        note(typeof arg === "string" ? arg.length : 0, display(arg), { old: "an answer in time", new: TIMING_GOT, expected: "an answer in time" });
+        return;
+      }
       const oracle = "probe" in test && test.count > 0 ? wants.get(test.probe) : undefined;
       const want = oracle ?? (rule === "crash" && typeof arg === "string" ? { noCrash: true } as const : undefined);
       note(typeof arg === "string" || Array.isArray(arg) ? arg.length : 0, display(arg), compare(before[i], after[i], want));
@@ -133,7 +142,11 @@ export async function compareCheckouts(options: Options) {
   };
   const pair: Pair = (job, length) => Promise.all(workers.map((worker) => read(worker, job, length, deadline)));
   try {
-    if ("piece" in input) await compareText(options, workers[0], pair, note, input);
+    // Loading a module can take longer than a batch may.
+    const first: ProofJob = { ...options.site, rule: "proof", args: [] };
+    if (options.texts) await Promise.all(workers.map((worker) => worker.run(first, { timeoutMs: Math.min(loadLimitMs, Math.max(1, deadline - Date.now())) })));
+    if (options.texts) await compareText(options, workers[0], pair, note);
+    else if ("piece" in input) await compareText(options, workers[0], pair, note, input);
     else await compareStreams(options, pair, note, input);
     return best;
   } finally { workers.forEach((worker) => worker.close()); }

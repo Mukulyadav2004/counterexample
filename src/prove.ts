@@ -1,18 +1,22 @@
 import { createHash } from "node:crypto";
-import { readdirSync, realpathSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { JsonValue } from "@future-agi/omega-core";
+import { cleanUpRule } from "./clean-up.ts";
 import { env, type TargetConfig } from "./config.ts";
 import { readJson, saveJson } from "./crew-queue.ts";
 import type { CrewStep, StepResult } from "./crew-workflow.ts";
-import { expandCommand, testCommand } from "./fix-checkout.ts";
+import { expandCommand, git, testCommand } from "./fix-checkout.ts";
+import { changedOutside } from "./function-span.ts";
 import { failingOnBase, findingId, inspectPatch, ownTests, replayFixed, runCheck, type Checkout, type Evidence } from "./proof-checks.ts";
 import { compareCheckouts, type Counterexample, type Counts } from "./proof-compare.ts";
 import type { Suspect } from "./run-worker.ts";
+import type { SonarIssue } from "./sonar-issues.ts";
 import type { Verdict } from "./verify-replay.ts";
 
-export type Finding = Omit<Suspect, "fn"> & { id: string; function: string; private?: boolean };
+export type Finding = Omit<Suspect, "fn" | "rule"> & { id: string; function: string; private?: boolean; rule: Suspect["rule"] | typeof cleanUpRule;
+  issues?: SonarIssue[]; texts?: string[] };
 export type Proof = Evidence & { finding: string; verdict: Verdict; seed: number; counts: Counts; closes: string[];
   failed?: string; counterexample?: JsonValue };
 type Options = { config: TargetConfig; dir: string; deadline: number; seed: number };
@@ -20,8 +24,13 @@ type Stop = { verdict: Verdict; failed: string; counterexample?: JsonValue };
 
 const budgetMs = 30 * 60_000;
 const adaptersPath = (name: string) => fileURLToPath(new URL(`../targets/${name}/adapters.mjs`, import.meta.url));
-const suspectOf = ({ function: fn, ...finding }: Finding): Suspect => ({ ...finding, fn });
+function suspectOf({ function: fn, rule, ...finding }: Finding): Suspect {
+  if (rule === cleanUpRule) throw new Error("a clean-up has no failing input");
+  return { ...finding, rule, fn };
+}
 const tail = (output: string) => output.trim().split("\n").slice(-30).join("\n").slice(-3_000);
+
+const silenced = (diff: string) => diff.split("\n").some((line) => line.startsWith("+") && /NOSONAR|eslint-disable|biome-ignore|@ts-(?:ignore|nocheck|expect-error)/.test(line));
 
 /** Runs a project command on the fix. A command that fails on the base as well says nothing about the fix. */
 async function command(checkout: Checkout, name: string, text: string, onBase?: string): Promise<Stop | undefined> {
@@ -67,14 +76,22 @@ async function replays(checkout: Checkout, finding: Finding, counts: Counts): Pr
 async function checks(checkout: Checkout, finding: Finding, seed: number, counts: Counts, evidence: Evidence): Promise<Stop | undefined> {
   const changed = inspectPatch(checkout, finding.file, finding.id, evidence);
   if (changed) return { verdict: "HALT", failed: changed };
-  if (await failingOnBase(checkout, finding.id, suspectOf(finding)) !== "PROCEED") {
+  const cleanUp = finding.rule === cleanUpRule;
+  if (cleanUp) {
+    const outside = changedOutside(git(checkout.fixed, "show", `HEAD:${finding.file}`), readFileSync(join(checkout.fixed, finding.file), "utf8"), finding.function);
+    if (outside) return { verdict: "HALT", failed: outside, counterexample: { check: outside } };
+    if (silenced(git(checkout.fixed, "diff", "HEAD", "--", finding.file))) {
+      const failed = "The change silences SonarQube with a comment";
+      return { verdict: "HALT", failed, counterexample: { check: failed } };
+    }
+  } else if (await failingOnBase(checkout, finding.id, suspectOf(finding)) !== "PROCEED") {
     return { verdict: "UNKNOWN", failed: "the finding does not fail on the base in this session" };
   }
-  const stop = await projectChecks(checkout, finding, counts) ?? await replays(checkout, finding, counts);
+  const stop = await projectChecks(checkout, finding, counts) ?? (cleanUp ? undefined : await replays(checkout, finding, counts));
   if (stop) return stop;
   const { base, fixed, config, adapters, deadline } = checkout;
   const counterexample: Counterexample | undefined = await compareCheckouts({ base, fixed, config, adapters, deadline, seed, counts,
-    site: { file: finding.file, fn: finding.function }, input: finding.input, rule: finding.rule });
+    site: { file: finding.file, fn: finding.function }, input: finding.input, rule: finding.rule, texts: cleanUp ? finding.texts ?? [] : undefined });
   if (counterexample) return { verdict: "HALT", failed: "old versus new", counterexample };
 }
 
@@ -84,7 +101,7 @@ async function alsoClosed(checkout: Checkout, finding: Finding, counts: Counts) 
     .sort((a, b) => a.localeCompare(b, "en"));
   for (const name of names) {
     const other = readJson<Finding>(join(checkout.dir, "findings", name));
-    if (!other || other.private || other.id === finding.id || !findingId.test(other.id)) continue;
+    if (!other || other.private || other.id === finding.id || !findingId.test(other.id) || other.rule === cleanUpRule) continue;
     counts.otherFindings++;
     if (await replayFixed(checkout, suspectOf(other)) === "PROCEED") closed.push(other.id);
   }
