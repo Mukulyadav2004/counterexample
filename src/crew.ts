@@ -11,12 +11,13 @@ import { createScout, recordTried } from "./scout.ts";
 
 const maxLostRounds = 3;
 const lastLookMs = 14 * 60_000;
+const defaultDuties = { hunt: true, cleanUp: false };
 
 const isCleanUp = (job: Job) => job.kind === "fix" && job.findingId?.startsWith("C-") === true;
 
 /** Open under the run lock. The host calls runNext and finishes jobs with its retry/finding policy. */
 export function openCrew(dir: string, repo: string, config: Pick<TargetConfig, "sources">,
-  steps: StepTable, model?: ModelOptions, duties: { hunt: boolean; cleanUp: boolean } = { hunt: true, cleanUp: false }) {
+  steps: StepTable, model?: ModelOptions, duties: { hunt: boolean; cleanUp: boolean } = defaultDuties) {
   const log = openLog(dir);
   const queue = openQueue(dir);
   const scout = createScout(dir, repo, config, log, model);
