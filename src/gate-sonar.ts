@@ -15,6 +15,10 @@ type Issue = { rule: string; line: number | null; message: string };
 export const pollMs = 10_000;
 const maxWaitMs = 600_000;
 const lcov = "coverage/lcov.info";
+const tsconfig = "tsconfig.counterexample.json";
+// Without this the scanner loads every package of a large workspace and runs out of memory.
+const compilerOptions = { target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext", strict: true, noEmit: true,
+  noResolve: true, skipLibCheck: true, types: [] };
 
 export function sonar(config: TargetConfig): Sonar {
   const organization = process.env.SONAR_ORG, token = process.env.SONAR_TOKEN, project = config.sonarProjectKey;
@@ -66,8 +70,8 @@ function taskUrl(text: string, settings: Sonar) {
 }
 
 export function cleanScannerWork(repo: string) {
-  if (git(repo, "ls-files", "--", ".scannerwork")) throw new GateError("Scanner work directory is tracked");
-  rmSync(join(repo, ".scannerwork"), { recursive: true, force: true });
+  if (git(repo, "ls-files", "--", ".scannerwork", tsconfig)) throw new GateError("Scanner work directory is tracked");
+  for (const name of [".scannerwork", tsconfig]) rmSync(join(repo, name), { recursive: true, force: true });
 }
 
 export async function scan(subject: Subject, settings: Sonar, pr?: Publication, remember?: (url: URL) => void) {
@@ -77,8 +81,10 @@ export async function scan(subject: Subject, settings: Sonar, pr?: Publication, 
   cleanScannerWork(repo);
   const temp = config.commands.coverageCommand ? mkdtempSync(join(repo, ".night-coverage-")) : repo;
   try {
+    writeFileSync(join(repo, tsconfig), JSON.stringify({ compilerOptions, files: [source] }), { flag: "wx" });
     const properties = [`sonar.host.url=${settings.host.href.replace(/\/$/, "")}`, `sonar.organization=${settings.organization}`,
       `sonar.projectKey=${settings.project}`, `sonar.sources=${relative(repo, folder) || "."}`, `sonar.inclusions=${source}`,
+      `sonar.typescript.tsconfigPaths=${tsconfig}`, "sonar.javascript.createTSProgramForOrphanFiles=false", "sonar.javascript.node.maxspace=8192",
       await coverage(subject, folder, temp), ...(pr ? [`sonar.pullrequest.key=${pr.number}`, `sonar.pullrequest.branch=${pr.branch}`,
         "sonar.pullrequest.base=main", `sonar.scm.revision=${pr.commit}`] : ["sonar.branch.name=main"])];
     if ([repo, ...properties].some((text) => text.includes(settings.token))) throw new GateError("Sonar token must not appear in scan arguments");
@@ -92,7 +98,7 @@ export async function scan(subject: Subject, settings: Sonar, pr?: Publication, 
       remember(taskUrl(url, settings));
     }
   } finally {
-    try { rmSync(scannerWork, { recursive: true, force: true }); }
+    try { cleanScannerWork(repo); }
     finally { if (temp !== repo) rmSync(temp, { recursive: true, force: true }); }
   }
 }

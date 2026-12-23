@@ -4,7 +4,7 @@ import { readJson, type Job } from "./crew-queue.ts";
 import type { StepResult } from "./crew-workflow.ts";
 
 type Journal = { once(type: string, text: string, data: JsonObject): void };
-const maxUnclear = 4;
+const maxUnclear = 8;
 
 export function logOpened(dir: string, job: Job, log: Journal) {
   if (job.kind !== "fix" || !job.findingId) return;
@@ -46,6 +46,11 @@ export function fixOutcome(job: Job, result: StepResult, log: Journal, canFix: b
   if (result.closed === true) {
     log.once("closed", `${findingId} is closed by an earlier fix`, { findingId });
     return { closes: [findingId] };
+  }
+  if (result.refused === true) {
+    const reason = "The model provider refused this request";
+    log.once("needs-human", `${findingId} needs a human`, { jobId, findingId, reason });
+    return { needsHuman: findingId };
   }
   const { counterexample } = result;
   log.once("fix-rejected", `Fix ${attempt} rejected for ${findingId}`,

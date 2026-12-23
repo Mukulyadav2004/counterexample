@@ -142,11 +142,22 @@ test("fix records a live agent PID and times out its whole process group", async
   assert.equal(existsSync(`${capture}.late`), false);
 });
 
+test("a refusal goes to a human and an empty quota pauses fixes, neither counts as a wrong fix", async (t) => {
+  const { dir } = setup(t);
+  process.env.FAKE_ACTION = "refused";
+  assert.deepEqual(await tryFix(dir, "refused"), { verdict: "HALT", refused: true, reason: "The model provider refused this request" });
+  assert.equal(fixesPaused(dir), false);
+  process.env.FAKE_ACTION = "quota";
+  assert.deepEqual(await tryFix(dir, "quota"), { verdict: "UNKNOWN", reason: "The model did not answer" });
+  assert.equal(fixesPaused(dir, Date.now() + 25 * 60_000), true);
+});
+
 test("five misses in the rolling window pause fix jobs without blocking ordinary work", async (t) => {
   const { dir, base, capture } = setup(t);
   for (let i = 0; i <= 13; i++) {
-    process.env.FAKE_ACTION = [0, 2, 4, 6, 11, 12, 13].includes(i) ? "unreachable" : "empty";
-    assert.equal((await tryFix(dir, `call-${i}`)).verdict, "HALT");
+    const missed = [0, 2, 4, 6, 11, 12, 13].includes(i);
+    process.env.FAKE_ACTION = missed ? "unreachable" : "empty";
+    assert.equal((await tryFix(dir, `call-${i}`)).verdict, missed ? "UNKNOWN" : "HALT");
     assert.equal(fixesPaused(dir), i === 13, `after agent run ${i + 1}`);
   }
   const pausedUntil = JSON.parse(readFileSync(join(dir, "fix-agent-history.json"), "utf8")).pausedUntil;

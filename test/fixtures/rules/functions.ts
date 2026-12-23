@@ -17,12 +17,13 @@ export function unstable(text: string) {
 }
 
 export function crashOnText(text: string) {
-  if (text.includes("type")) throw new TypeError("bad text");
-  if (text.includes("range")) throw new RangeError("out of range");
+  if (text.includes("type")) return (undefined as unknown as string).length;
+  if (text.includes("range")) return new Array(-1);
   throw new RangeError("Maximum call stack size exceeded");
 }
 
 export function noCrash(text: string) {
+  if (text === "[rejected") throw new TypeError("text must not contain a bracket"); // validation on purpose
   if (text === "fake") throw Object.assign(new Error("not native TypeError"), { name: "TypeError" });
   return new TypeError("a returned error");
 }

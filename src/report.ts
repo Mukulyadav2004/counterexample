@@ -91,7 +91,12 @@ function render(log: LogEntry[], visible: Finding[], events: Event[], summary: s
   const who = (data: Fields) => cell(data.findingId ?? data.function ?? data.file ?? "Subject not recorded");
   const human = new Map(events.filter(({ type }) => type === "needs-human").map(({ data }) => [data.findingId, data.reason]));
   for (const f of visible) if (f.status === "needs_human" && !human.has(f.id)) human.set(f.id, undefined);
-  return ["# Morning report", `**Result: ${verdict(result) ? result : "UNKNOWN"}**`, summary,
+  const count = (type: string) => new Set(events.filter((e) => e.type === type).map(({ data }) => data.findingId)).size;
+  const merged = new Set(events.filter((e) => e.type === "fix-merged").map(({ data }) => data.findingId));
+  const closed = new Set(events.filter((e) => e.type === "closed" && !merged.has(e.data.findingId)).map(({ data }) => data.findingId)).size;
+  return ["# Morning report", `**Result: ${verdict(result) ? result : "UNKNOWN"}**`,
+    `Confirmed findings: ${visible.length}. Fixed, proven and merged: ${merged.size}. Closed by one of those fixes: ${closed}. Need a human: ${count("needs-human")}.`,
+    summary,
     section("Findings", findingsTable(visible, events)),
     section("Merged fixes", byType("fix-merged", (data) => `${who(data)}: ${fixLink(data.url)}`)),
     section("Rejected fixes", byType("fix-rejected", (data) => `${who(data)}: counterexample ${exact(data.counterexample)}`)),

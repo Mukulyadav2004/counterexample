@@ -68,6 +68,13 @@ function deeplyNested(text: string): boolean {
   return false;
 }
 
+// Messages that the JavaScript engine writes. A project that throws its own TypeError rejects the input on purpose.
+const engineMessage = new RegExp(["^Cannot (?:read|set|convert|destructure|mix|assign|redefine|define|create|delete|add|use|access|perform|freeze|spread)\\b",
+  "\\bis not (?:a function|a constructor|(?:async )?iterable|defined|an object|a symbol|extensible)\\b", "\\bcalled on (?:null|undefined|non-object|incompatible)\\b",
+  "^Invalid (?:array length|string length|count value|code point|time value|typed array length|regular expression)\\b", "^Maximum call stack size exceeded$",
+  "^Reduce of empty array\\b", "^Converting circular structure\\b", "^Do not know how to serialize\\b", "^Spread syntax\\b", "^Class constructor\\b",
+  "^Object prototype may only\\b", "^Assignment to constant\\b", "^to(?:Fixed|Precision|Exponential|String)\\(\\)", "^Offset is outside\\b"].join("|"));
+
 type Outcome = { value: unknown } | { error: unknown } | { ignored: true };
 
 export class Checks {
@@ -90,7 +97,7 @@ export class Checks {
         if (error instanceof RangeError && /maximum call stack size exceeded/i.test(error.message) && deeplyNested(text)) {
           return { ignored: true };
         }
-        this.note("crash", input, "no TypeError or RangeError", error);
+        if (engineMessage.test(error.message)) this.note("crash", input, "no TypeError or RangeError", error);
       }
       return { error };
     } finally {

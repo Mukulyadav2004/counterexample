@@ -55,6 +55,10 @@ async function attempt(config: TargetConfig, context: StepContext, finding: Find
   if (exit.timedOut || exit.code === 143) return unknown("Fix agent timed out");
   if (exit.launchFailed || exit.signal) return unknown("Fix agent could not complete");
   const rejected = inspectFix(repo, paths, test, head);
+  if (rejected === "Empty source diff") {
+    if (exit.refused) return { verdict: "HALT", refused: true, reason: "The model provider refused this request" };
+    if (exit.missed) return unknown("The model did not answer");
+  }
   if (rejected) return halt(rejected);
   return { verdict: "PROCEED", findingId: id, repo, file: paths.source, test: paths.test, testCommand: command };
 }

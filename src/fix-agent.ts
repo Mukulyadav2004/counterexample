@@ -7,6 +7,7 @@ import { readJson, saveJson } from "./crew-queue.ts";
 
 const timeoutSeconds = 900;
 const cooldownMs = 5 * 60_000;
+const quotaPauseMs = 30 * 60_000;
 const historyFile = "fix-agent-history.json";
 type History = { misses: boolean[]; pausedUntil: number };
 type Exit = { code: number | null; signal: NodeJS.Signals | null; launchFailed: boolean; timedOut: boolean };
@@ -19,10 +20,11 @@ export function fixesPaused(dir: string, now = Date.now()) {
   return history(dir).pausedUntil > now;
 }
 
-function recordRun(dir: string, missed: boolean) {
+function recordRun(dir: string, missed: boolean, pauseMs = 0) {
   const state = history(dir);
   state.misses = [...state.misses, missed].slice(-10);
   if (missed && state.misses.filter(Boolean).length >= 5) state.pausedUntil = Date.now() + cooldownMs;
+  if (pauseMs) state.pausedUntil = Math.max(state.pausedUntil, Date.now() + pauseMs);
   saveJson(dir, historyFile, state);
 }
 
@@ -75,6 +77,10 @@ async function wait(child: ChildProcess, dir: string, deadline: number): Promise
 
 export async function runFixAgent(repo: string, prompt: string, logs: string, dir: string, deadline: number) {
   const exit = await wait(start(repo, prompt, logs), dir, deadline);
-  recordRun(dir, missedModel(join(logs, "stdout.log"), exit));
-  return exit;
+  const said = readFileSync(join(logs, "stderr.log"), "utf8").slice(-20_000);
+  const missed = missedModel(join(logs, "stdout.log"), exit);
+  const quota = exit.code !== 0 && /usage[ _]limit|rate[ _]limit|insufficient_quota|quota exceeded|too many requests/i.test(said);
+  recordRun(dir, missed || quota, quota ? quotaPauseMs : 0);
+  return { ...exit, refused: exit.code !== 0 && said.includes("cyber_policy"),
+    missed: missed || quota || (exit.code !== 0 && /provider (?:stream|request) failed/.test(said)) };
 }

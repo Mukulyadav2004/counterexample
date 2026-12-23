@@ -67,6 +67,7 @@ test("crash distinguishes native exceptions, returned errors, fake names and dee
   }
   const clean = { status: "PROCEED", suspects: [], checked: 1 };
   assert.deepEqual(await check("crashOnText", "", 1001), clean);
+  assert.deepEqual(await check("noCrash", "rejected", 1), clean);
   assert.deepEqual(await check("noCrash", "returned"), clean);
   assert.deepEqual(await check("noCrash", "fake"), clean);
 });
