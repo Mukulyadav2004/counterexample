@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual as equal } from "node:util";
 import { expandFolders, type TargetConfig } from "./config.ts";
@@ -67,7 +68,7 @@ export function runCheck(repo: string, deadline: number, command: string, args?:
   if (timeout <= 0 || !command.trim()) return Promise.resolve({ code: null, output: "", broken: true });
   return new Promise((done) => {
     const child = spawn(command, args ?? [], { cwd: repo, shell: args === undefined, detached: true,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR,
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: tmpdir(),
         CI: "true", NO_COLOR: "1", npm_config_offline: "true", ...env }, stdio: ["ignore", "pipe", "pipe"] });
     let output = "", broken = false;
     const end = () => {

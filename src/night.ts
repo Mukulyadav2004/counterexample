@@ -29,7 +29,7 @@ function entries(dir: string) {
 
 function newest(root: string, target: string) {
   const dirs = entries(root).filter((entry) => entry.isDirectory() && /^\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.\d{3}$/.test(entry.name));
-  for (const name of dirs.map(({ name }) => name).sort().reverse()) {
+  for (const name of dirs.map(({ name }) => name).sort((a, b) => b.localeCompare(a, "en"))) {
     const dir = join(root, name);
     const run = metadata(dir);
     if (run?.target === target && !run.finished) return dir;

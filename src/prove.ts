@@ -80,7 +80,8 @@ async function checks(checkout: Checkout, finding: Finding, seed: number, counts
 
 async function alsoClosed(checkout: Checkout, finding: Finding, counts: Counts) {
   const closed: string[] = [];
-  const names = readdirSync(join(checkout.dir, "findings")).filter((name) => name.endsWith(".json")).sort();
+  const names = readdirSync(join(checkout.dir, "findings")).filter((name) => name.endsWith(".json"))
+    .sort((a, b) => a.localeCompare(b, "en"));
   for (const name of names) {
     const other = readJson<Finding>(join(checkout.dir, "findings", name));
     if (!other || other.private || other.id === finding.id || !findingId.test(other.id)) continue;

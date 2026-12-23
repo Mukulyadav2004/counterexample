@@ -102,6 +102,22 @@ test("resume without an unfinished run exits 2 without creating a folder", async
   assert.deepEqual(readdirSync(root), []);
 });
 
+test("resume selects the newest unfinished run folder", async (t) => {
+  const root = temp(t);
+  const older = join(root, "2026-12-23-06-10-39.938");
+  const newer = join(root, "2026-12-23-06-10-39.939");
+  const run = { target: "sample", commit: null, startedAt: "2000-01-01T00:00:00.000Z", hours: 1 };
+  for (const dir of [older, newer]) {
+    mkdirSync(dir);
+    saveJson(dir, "run.json", run);
+  }
+
+  const result = await command(["resume"], root).closed;
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(join(newer, "run.json"), "utf8")), { ...run, finished: true });
+  assert.deepEqual(JSON.parse(readFileSync(join(older, "run.json"), "utf8")), run);
+});
+
 test("resume fails a repeatedly active job and a throwing job, then continues the sweep", { timeout: 90_000 }, async (t) => {
   const root = temp(t);
   const dir = join(root, "2026-01-01-00-00-00.000");

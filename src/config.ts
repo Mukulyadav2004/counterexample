@@ -135,7 +135,7 @@ export function expandFolders(repoDir: string, patterns: readonly string[]): str
   if (!isDir(root)) return [];
   const folders = patterns.flatMap((pattern) => pattern.split("/").reduce((dirs, part) =>
     dirs.flatMap((dir) => part === "*"
-      ? readdirSync(dir).sort().map((name) => join(dir, name)).filter(isDir)
+      ? readdirSync(dir).sort((a, b) => a.localeCompare(b, "en")).map((name) => join(dir, name)).filter(isDir)
       : [join(dir, part)].filter(isDir)), [root]));
   return [...new Set(folders)];
 }
