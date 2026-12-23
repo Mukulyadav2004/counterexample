@@ -10,7 +10,7 @@ In the evening it got a second duty: it works off the issues that SonarQube alre
 
 **A model never decides whether something is a bug, or whether a fix is correct.** Both are decided by running code.
 
-> **Demo video:** VIDEO_LINK
+> **Demo video:** [https://www.youtube.com/watch?v=3NZoS8bYvso](https://www.youtube.com/watch?v=3NZoS8bYvso)
 
 Built for the [WeMakeDevs Night Shift hackathon](https://www.wemakedevs.org/hackathons/nightshift) with Tirion, Omega and [SonarQube Cloud](https://sonarcloud.io/project/overview?id=Mukulyadav2004_counterexample).
 
