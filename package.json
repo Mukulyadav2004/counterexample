@@ -2,6 +2,7 @@
   "name": "counterexample",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=22.18 <23"
@@ -22,6 +23,7 @@
     "selftest": "node src/cli.ts selftest",
     "doctor": "node src/cli.ts doctor",
     "night": "node src/cli.ts night",
+    "plug": "node scripts/plug.mjs",
     "resume": "node src/cli.ts resume",
     "report": "node src/cli.ts report",
     "line-endings": "node src/cli.ts line-endings"

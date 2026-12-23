@@ -55,7 +55,16 @@ flowchart LR
 
 Every job is an Omega workflow. After each step the checkpoint is written to disk and synced. Each step writes its result once, so a step that finished is never done again, also when the process dies between the work and the checkpoint. The log is a chain of hashes: a line that was changed later is found by `verify-log`.
 
+**Try it yourself:** `npm ci && npm run plug`. It takes two minutes and needs no keys. It starts the crew on the sample project, kills it with `kill -9` in the middle of a job, starts it again with the same command, and checks that the finished step did not run twice.
+
 The tests kill the crew with `SIGKILL` during every single step and check that each effect happened exactly once ([`test/crew-workflow.test.ts`](test/crew-workflow.test.ts), [`test/night.test.ts`](test/night.test.ts)).
+
+## What SonarQube did
+
+SonarQube Cloud checks this in two places.
+
+- **At night, on every fix.** The crew opens a pull request in the fork, waits for the quality gate of that pull request, and merges only when it is green. When the gate is red, its issues go back to Tirion for the next attempt. In the run of 23 December both gates were green the first time.
+- **On this repo, on every push.** It found real points in the crew's own code, and Tirion fixed them. Commands were started by name, so the first match in `PATH` decided which program ran: that is now [`src/executable.ts`](src/executable.ts) ([step 12](docs/build/prompts/12-sonar.md)). Lists were sorted without a compare function, and the temporary folder came straight from the environment ([step 13](docs/build/prompts/13-sorting.md)). Today there are [no open issues](https://sonarcloud.io/project/issues?id=Mukulyadav2004_counterexample&issueStatuses=OPEN%2CCONFIRMED).
 
 ## Try it
 
@@ -65,6 +74,7 @@ Node 22.18 or later, not 23 or higher. No keys are needed for the sample, a smal
 npm ci
 npm run selftest -- --sample-only          # finds both bugs, reports nothing on the clean functions
 TARGET=sample HOURS=0.02 npm run night     # a night of 72 seconds. Kill it, start it again: it goes on
+npm run plug                               # the pull-the-plug test
 npm test
 ```
 
@@ -100,3 +110,7 @@ npm run night
 Tirion was the main tool: it wrote the crew in 16 steps with ChatGPT's `gpt-6.2-sol` (the first step with `gpt-5.4-nano`). Every prompt is in [`docs/build/prompts/`](docs/build/prompts/), and each commit says who built it.
 
 Other AI tools: **Claude** planned the project, wrote the prototype in [`docs/prototype/`](docs/prototype/) and the prompts, reviewed the code, finished step 9 (`src/prove.ts`) when the provider's safety filter stopped Tirion on a false alarm, wrote the line endings rule (`src/line-endings.ts`, `src/test-texts.ts`), and made the corrections in the commits marked "with Claude".
+
+## License
+
+[Apache-2.0](LICENSE). [`docs/omega-resume.md`](docs/omega-resume.md) is a page of the Omega documentation by Future AGI, under the same license.
