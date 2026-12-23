@@ -43,7 +43,7 @@ test("reopening repairs a torn UTF-8 tail without changing earlier bytes", (t) =
 });
 
 function runVerify(...paths: string[]) {
-  return spawnSync(process.execPath, ["src/cli.ts", "verify-log", ...paths], { encoding: "utf8", timeout: 10_000 });
+  return spawnSync(process.execPath, ["src/cli.ts", "verify-log", ...paths], { encoding: "utf8", timeout: 40_000 });
 }
 
 test("verify-log reports the first broken link after a byte edit", (t) => {

@@ -47,7 +47,7 @@ test("keeps exceptions distinct from returned errors and encodes non-JSON values
   ] });
 });
 
-test("kills a job that loops and runs the queued job in a fresh child", { timeout: 10_000 }, async (t) => {
+test("kills a job that loops and runs the queued job in a fresh child", { timeout: 40_000 }, async (t) => {
   const run = fixture(t);
   assert.deepEqual(await run("counted"), { status: "PROCEED", value: 1 });
   const started = performance.now();

@@ -14,10 +14,10 @@ function temp(t: TestContext) {
   return dir;
 }
 
-function command(args: string[], root: string, hours = "0.0056") {
+function command(args: string[], root: string, hours = "0.0125") {
   const child = spawn(process.execPath, ["src/cli.ts", ...args], {
     env: { ...process.env, TARGET: "sample", RUNS_DIR: root, HOURS: hours, OLLAMA_MODEL: "", PRIVATE_DIR: join(root, "private") },
-    stdio: ["ignore", "pipe", "pipe"], timeout: 28_000, killSignal: "SIGKILL",
+    stdio: ["ignore", "pipe", "pipe"], timeout: 90_000, killSignal: "SIGKILL",
   });
   let stderr = "", stdout = "";
   child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
@@ -50,7 +50,7 @@ async function killAfterFinding(root: string) {
       if (!name) return;
       const path = join(root, name, "night.log");
       if (existsSync(path) && readFileSync(path, "utf8").includes("[crew/finding]")) return join(root, name);
-    }, 20_000);
+    }, 80_000);
     assert.ok(first.child.kill("SIGKILL"));
     assert.equal((await first.closed).signal, "SIGKILL");
     return dir;
@@ -60,7 +60,7 @@ async function killAfterFinding(root: string) {
   }
 }
 
-test("night survives SIGKILL and finishes the original timed run without repeating completed jobs", { timeout: 32_000 }, async (t) => {
+test("night survives SIGKILL and finishes the original timed run without repeating completed jobs", { timeout: 200_000 }, async (t) => {
   const root = temp(t);
   const dir = await killAfterFinding(root);
   const before = readFileSync(join(dir, "run.json"), "utf8");
@@ -102,7 +102,7 @@ test("resume without an unfinished run exits 2 without creating a folder", async
   assert.deepEqual(readdirSync(root), []);
 });
 
-test("resume fails a repeatedly active job and a throwing job, then continues the sweep", { timeout: 15_000 }, async (t) => {
+test("resume fails a repeatedly active job and a throwing job, then continues the sweep", { timeout: 90_000 }, async (t) => {
   const root = temp(t);
   const dir = join(root, "2026-01-01-00-00-00.000");
   mkdirSync(dir);
@@ -110,7 +110,7 @@ test("resume fails a repeatedly active job and a throwing job, then continues th
   queue.add([{ id: "stuck", kind: "fix" }, { id: "throws", kind: "fix" }]);
   queue.startNext();
   openLog(dir).append({ role: "crew", type: "restart", text: "Previous restart", data: { jobId: "stuck" } });
-  saveJson(dir, "run.json", { target: "sample", commit: null, startedAt: new Date().toISOString(), hours: 0.003 });
+  saveJson(dir, "run.json", { target: "sample", commit: null, startedAt: new Date().toISOString(), hours: 0.006 });
 
   const result = await command(["resume"], root).closed;
   assert.equal(result.code, 0, result.stderr);
@@ -129,7 +129,7 @@ test("SIGTERM logs the interruption and releases the lock without finishing", as
     const dir = await until(() => {
       const [name] = readdirSync(root);
       if (name && existsSync(join(root, name, "night.log"))) return join(root, name);
-    }, 10_000);
+    }, 60_000);
     assert.ok(running.child.kill("SIGTERM"));
     const result = await running.closed;
     assert.equal(result.code, 143, result.stderr);

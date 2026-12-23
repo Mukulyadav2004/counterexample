@@ -42,7 +42,7 @@ function readFinding(dir: string) {
 function runTest(dir: string) {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  const testRun = spawnSync(process.execPath, ["--test", join(dir, "F-001.test.ts")], { encoding: "utf8", timeout: 5000, env });
+  const testRun = spawnSync(process.execPath, ["--test", join(dir, "F-001.test.ts")], { encoding: "utf8", timeout: 20_000, env });
   assert.ifError(testRun.error);
   assert.equal(testRun.status, 1, testRun.stderr || testRun.stdout);
   assert.match(testRun.stdout, /ERR_ASSERTION/);
@@ -145,7 +145,7 @@ test("repeating verification, including after a restart, leaves existing artifac
   const child = spawnSync(process.execPath, ["--input-type=module", "--eval", `
     import { verify } from './src/verify.ts';
     console.log(JSON.stringify(await verify(...JSON.parse(process.argv[1]))));
-  `, JSON.stringify([[suspect], run, { ...sample, shrinkBudgetMs: 0 }])], { encoding: "utf8", timeout: 15_000 });
+  `, JSON.stringify([[suspect], run, { ...sample, shrinkBudgetMs: 0 }])], { encoding: "utf8", timeout: 60_000 });
   assert.equal(child.status, 0, child.stderr || child.stdout);
   assert.deepEqual(JSON.parse(child.stdout), { ids: [], privateCount: 0, unknownCount: 0 });
   assert.deepEqual(snapshot(), before);

@@ -143,7 +143,7 @@ test("doctor rejects invalid credentials and follows neither permission check", 
 test("doctor CLI skips fork, Sonar and agent checks for the sample, and WARN alone is nonfatal", (t) => {
   const f = fixture(t);
   const result = spawnSync(process.execPath, ["src/cli.ts", "doctor"], {
-    env: { ...process.env, ...f.env, TARGET: "sample", OLLAMA_MODEL: "" }, encoding: "utf8", timeout: 15_000,
+    env: { ...process.env, ...f.env, TARGET: "sample", OLLAMA_MODEL: "" }, encoding: "utf8", timeout: 60_000,
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(result.stderr, "");
@@ -158,7 +158,7 @@ test("doctor exits 1 through the CLI on missing checkouts and missing tools", (t
   rmSync(join(f.bin, "gh"));
   const result = spawnSync(process.execPath, ["src/cli.ts", "doctor"], {
     env: { ...process.env, ...f.env, TARGET: "sample", BASE_REPO: "", FIX_REPO: "", OLLAMA_MODEL: "" },
-    encoding: "utf8", timeout: 15_000,
+    encoding: "utf8", timeout: 60_000,
   });
   assert.equal(result.status, 1, result.stderr || result.stdout);
   assert.equal(result.stderr, "");

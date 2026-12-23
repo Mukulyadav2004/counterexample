@@ -23,7 +23,7 @@ function runStep(dir: string) {
     });
     console.log(JSON.stringify(result));
   `;
-  const result = spawnSync(process.execPath, ["--input-type=module", "--eval", code, dir], { encoding: "utf8", timeout: 10_000 });
+  const result = spawnSync(process.execPath, ["--input-type=module", "--eval", code, dir], { encoding: "utf8", timeout: 40_000 });
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 }

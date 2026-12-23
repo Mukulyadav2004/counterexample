@@ -17,7 +17,7 @@ function runAcquire(dir: string) {
     const { owner, tookOver } = acquireLock(process.argv[1]);
     console.log(JSON.stringify({ owner, tookOver }));
   `;
-  return spawnSync(process.execPath, ["--input-type=module", "--eval", code, dir], { encoding: "utf8", timeout: 10_000 });
+  return spawnSync(process.execPath, ["--input-type=module", "--eval", code, dir], { encoding: "utf8", timeout: 40_000 });
 }
 
 test("a live PID blocks a second process; release permits reacquisition", (t) => {

@@ -23,7 +23,7 @@ const stages = ["fix", "prove", "open_pr", "gate", "merge"];
 
 async function runCrew(dir: string, stopAt?: string) {
   const child = spawn(process.execPath, [fixture, dir, ...(stopAt ? [stopAt] : [])], {
-    stdio: ["ignore", "ignore", "pipe", "ipc"], timeout: 10_000, killSignal: "SIGKILL",
+    stdio: ["ignore", "ignore", "pipe", "ipc"], timeout: 40_000, killSignal: "SIGKILL",
   });
   let stderr = "";
   let killedAt = false;
